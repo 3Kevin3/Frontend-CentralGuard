@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Análisis Técnico, Requerimientos y Fichas Modulares - CentralGuard</title>
+<style>
+  @page {
+    size: A4;
+    margin: 16mm 14mm 16mm 14mm;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: #1e293b;
+    line-height: 1.48;
+    font-size: 10pt;
+    margin: 0;
+    padding: 0;
+    background: #ffffff;
+  }
+  .doc-header {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    color: #f8fafc;
+    padding: 20px 24px;
+    border-radius: 10px;
+    margin-bottom: 18px;
+    border-left: 6px solid #38bdf8;
+  }
+  .doc-header .eyebrow {
+    font-size: 8pt;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #38bdf8;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+  .doc-header h1 {
+    color: #ffffff;
+    font-size: 18pt;
+    margin: 0 0 6px 0;
+    border: none;
+    padding: 0;
+  }
+  .doc-header .meta {
+    font-size: 8.5pt;
+    color: #cbd5e1;
+  }
+  h1 { font-size: 17pt; color: #0f172a; margin-top: 0; }
+  h2 {
+    font-size: 13pt;
+    color: #0f172a;
+    border-bottom: 2px solid #0284c7;
+    padding-bottom: 4px;
+    margin-top: 20px;
+    margin-bottom: 10px;
+    page-break-after: avoid;
+  }
+  h3 {
+    font-size: 11pt;
+    color: #1e3a8a;
+    margin-top: 14px;
+    margin-bottom: 8px;
+    page-break-after: avoid;
+  }
+  .mod-parent-title {
+    background: #eff6ff;
+    border-left: 4px solid #2563eb;
+    padding: 7px 12px;
+    border-radius: 4px;
+    margin-top: 18px;
+    page-break-before: auto;
+    page-break-after: avoid;
+  }
+  h4.ficha-title {
+    font-size: 10pt;
+    color: #0f172a;
+    background: #f1f5f9;
+    margin: -10px -12px 8px -12px;
+    padding: 6px 12px;
+    border-bottom: 1px solid #cbd5e1;
+    border-radius: 6px 6px 0 0;
+    font-weight: 700;
+  }
+  .ficha-card {
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    padding: 10px 12px;
+    margin: 10px 0 12px 0;
+    background: #ffffff;
+    page-break-inside: avoid;
+  }
+  .ficha-list {
+    margin: 0;
+    padding-left: 16px;
+  }
+  .ficha-list li {
+    margin-bottom: 3px;
+    font-size: 9.2pt;
+  }
+  p { margin: 6px 0 8px 0; }
+  ul, ol { margin: 5px 0 10px 0; padding-left: 20px; }
+  li { margin-bottom: 4px; }
+  hr { border: 0; border-top: 1px solid #e2e8f0; margin: 16px 0; }
+  code {
+    font-family: Consolas, "Courier New", monospace;
+    background: #f1f5f9;
+    color: #0f172a;
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: 8.5pt;
+  }
+  .file-ref {
+    color: #0369a1;
+    font-weight: 600;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8px 0 14px 0;
+    font-size: 8.6pt;
+  }
+  th, td {
+    border: 1px solid #cbd5e1;
+    padding: 5px 7px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    background: #0f172a;
+    color: #f8fafc;
+    font-weight: 600;
+  }
+  tr:nth-child(even) td {
+    background: #f8fafc;
+  }
+  tr { page-break-inside: avoid; }
+  .callout {
+    border-radius: 6px;
+    padding: 9px 12px;
+    margin: 10px 0;
+    font-size: 9.2pt;
+    page-break-inside: avoid;
+  }
+  .callout-title {
+    font-weight: 700;
+    font-size: 8pt;
+    letter-spacing: 0.06em;
+    margin-bottom: 3px;
+  }
+  .callout-note {
+    background: #f0f9ff;
+    border-left: 4px solid #0284c7;
+    color: #0c4a6e;
+  }
+  .callout-warning {
+    background: #fffbeb;
+    border-left: 4px solid #d97706;
+    color: #78350f;
+  }
+  .arch-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin: 10px 0 14px 0;
+  }
+  .arch-box {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 8px 10px;
+    background: #f8fafc;
+    page-break-inside: avoid;
+  }
+  .arch-title {
+    font-weight: 700;
+    font-size: 9pt;
+    color: #0369a1;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 4px;
+    margin-bottom: 5px;
+  }
+  .arch-box ul {
+    margin: 0;
+    padding-left: 15px;
+    font-size: 8.3pt;
+  }
+  .arch-box li { margin-bottom: 2px; }
+
+  .print-bar { display: flex; justify-content: flex-end; gap: 10px; margin-bottom: 14px; }
+  .print-btn { background: #0284c7; color: #fff; border: 0; padding: 8px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 9.5pt; }
+  .print-btn:hover { background: #0369a1; }
+  @media print { .print-bar { display: none !important; } }
+  @media screen { body { max-width: 980px; margin: 24px auto; padding: 0 20px 40px; background: #f8fafc; } }
+</style>
+</head>
+<body>
+  <div class="print-bar"><button class="print-btn" onclick="window.print()">Imprimir / Guardar como PDF</button></div>
+  <div class="doc-header">
+    <div class="eyebrow">Especificación de Ingeniería de Software · CentralGuard</div>
+    <h1>Análisis Técnico, Requerimientos y Catálogo Modular</h1>
+    <div class="meta">Repositorio: Frontend-CentralGuard · Stack: React 19 + Vite 8 + Bootstrap 5 + Supabase · 5 Módulos Padre · 37 Submódulos</div>
+  </div>
+  <div class="callout callout-note"><div class="callout-title">NOTE</div><div>Este documento se elaboró a partir de la inspección directa del código fuente del repositorio <code>Frontend-CentralGuard</code> (<code>package.json</code>, <code>index.html</code>, <code>src/App.jsx</code>, <code>src/supabase/client.js</code>, componentes de <code>src/components/</code>, hojas de estilo CSS y archivos legados).</div></div>
+<hr>
+<h2>1. Resumen Ejecutivo</h2>
+<p><strong>CentralGuard</strong> es una aplicación web SPA (<em>Single Page Application</em>) orientada a la <strong>gestión digital de seguridad, vigilancia y portería</strong> para conjuntos residenciales, copropiedades y complejos empresariales. El sistema busca reemplazar las minutas físicas en papel mediante módulos especializados en la nube respaldados por <strong>Supabase</strong> (PostgreSQL + RPC + Supabase Realtime).</p>
+<p>La plataforma opera bajo un modelo de <strong>control de acceso basado en 3 roles</strong>:</p>
+<ol>
+<li><strong>Administrador (<code>admin</code>, rol <code>1</code>)</strong>: gestión de cuentas, aprobación de registros, auditoría y cierre de turnos, administración de puestos, conjuntos, cupos de parqueadero, vehículos fijos, información laboral del personal y chat con supervisión.
+</li>
+<li><strong>Supervisor (<code>supervisor</code>, rol <code>2</code>)</strong>: monitoreo operativo, gestión y registro de novedades, programación de turnos, emisión de advertencias disciplinarias, gestión de inventario/activos de dotación, supervisión de objetos perdidos y pedidos, registro de vehículos visitantes y chat con administración.
+</li>
+<li><strong>Vigilante (<code>vigilante</code>, rol <code>3</code>)</strong>: aceptación/terminación de turnos asignados, control de accesos peatonales y vehiculares, reporte de novedades, registro de recorridos/rondas, custodia y entrega de objetos perdidos, recepción/entrega de pedidos y consulta de dotación asignada.
+</li>
+</ol>
+<hr>
+<h2>2. Análisis Técnico Detallado del Proyecto</h2>
+<h3>2.1 Stack Tecnológico y Dependencias</h3>
+<p>Según <span class="file-ref">package.json</span>, <span class="file-ref">vite.config.js</span> e <span class="file-ref">index.html</span>:</p>
+<table><thead><tr><th>Capa</th><th>Tecnología / Paquete</th><th>Versión</th><th>Uso en el proyecto</th></tr></thead><tbody><tr><td>Framework UI</td><td><code>react</code> / <code>react-dom</code></td><td><code>^19.2.8</code></td><td>Construcción de vistas, estado local y hooks (<code>useState</code>, <code>useEffect</code>, <code>useMemo</code>, <code>useCallback</code>, <code>useRef</code>, <code>createPortal</code>)</td></tr><tr><td>Empaquetador</td><td><code>vite</code> + <code>@vitejs/plugin-react</code></td><td><code>^8.3.0</code> / <code>^6.1.1</code></td><td>Servidor de desarrollo y build de producción</td></tr><tr><td>BaaS / Base de Datos</td><td><code>@supabase/supabase-js</code></td><td><code>^2.116.0</code></td><td>Consultas CRUD PostgREST, llamadas RPC y canales Realtime (<code>postgres_changes</code>)</td></tr><tr><td>Framework CSS</td><td><code>bootstrap</code> + CDN <code>bootstrap-icons</code></td><td><code>^5.3.8</code> / <code>1.11.3</code></td><td>Grillas, formularios, tablas, modales e iconografía</td></tr><tr><td>Tablas Avanzadas</td><td><code>react-data-table-component</code></td><td><code>^8.10.0</code></td><td>Tablas paginadas y ordenables en gestión de novedades y programación de turnos del supervisor</td></tr><tr><td>Alertas y Modales</td><td><code>sweetalert2</code></td><td><code>^11.26.25</code></td><td>Confirmaciones, formularios emergentes (<code>Swal.fire</code>), toasts y validaciones</td></tr><tr><td>Calidad de Código</td><td><code>eslint</code> + plugins React</td><td><code>^10.10.0</code></td><td>Reglas recomendadas de JS, <code>react-hooks</code> y <code>react-refresh</code></td></tr></tbody></table>
+<h3>2.2 Arquitectura Lógica y Flujo de Navegación</h3>
+<ul>
+<li><strong>SPA sin enrutador URL</strong>: No utiliza <code>react-router-dom</code>. La vista activa se controla completamente en memoria dentro de <span class="file-ref">App.jsx</span>:
+<ul>
+<li>Si <code>usuarioLogueado</code> es <code>null</code>, renderiza la <strong>Landing Page pública</strong> (<code>Navbar</code>, Hero con vista previa en vivo estática, tarjetas de módulos, bloque de supervisión, formulario de contacto y modales de Login / Registro / Recuperación de contraseña).</li>
+<li>Si existe <code>usuarioLogueado</code>, renderiza el <strong>Dashboard Shell</strong> (<code>sidebar</code> + <code>topbar</code> + <code>dashboard-content</code>) y cambia entre secciones mediante estados locales (<code>subSeccionVigilante</code>, <code>subSeccionSupervisor</code>, <code>subSeccionAdmin</code>).</li>
+</ul>
+</li>
+<li><strong>Persistencia de sesión</strong>: Se almacena un JSON con <code>{ idusuario, email, nombre, rol }</code> en <code>sessionStorage</code> bajo la clave <code>'centralguard_user'</code> (limpiando explícitamente cualquier sesión antigua en <code>localStorage</code>).
+</li>
+<li><strong>Normalización de roles</strong>: La función <code>normalizeRole()</code> en <span class="file-ref">App.jsx</span> convierte IDs (<code>1</code>, <code>2</code>, <code>3</code>) o nombres de rol (<code>admin</code>, <code>superv</code>, etc.) a <code>'admin'</code>, <code>'supervisor'</code> o <code>'vigilante'</code>.
+</li>
+<li><strong>Tematización dinámica por rol</strong>: Mediante <code>document.body.dataset.role</code> y <span class="file-ref">roles-theme.css</span>, el sistema adapta paleta de colores, patrón de fondo, radios de borde y comportamiento responsivo (específicamente el cajón lateral móvil para <code>admin</code>).
+</li>
+</ul>
+<h3>2.3 Modelo de Datos Inferido (Supabase / PostgreSQL)</h3>
+<p>A partir de las consultas y mutaciones presentes en el código fuente, la base de datos en Supabase contempla las siguientes tablas y funciones RPC:</p>
+<div class="ficha-card"><h4 class="ficha-title">Tablas operativas y administrativas</h4>
+</div>
+<table><thead><tr><th>Tabla</th><th>Columnas observadas en el código</th><th>Módulos que la consumen / modifican</th></tr></thead><tbody><tr><td><code>usuarios</code></td><td><code>idusuario</code>, <code>idroles</code>, <code>usuario</code>, <code>contrasena</code>, <code>nombre</code>, <code>apellido</code>, <code>estado_registro</code> (<code>pendiente</code>, <code>aprobado</code>, <code>rechazado</code>)</td><td><code>App.jsx</code>, <code>AdminPanel.jsx</code>, <code>ValidacionRegistros.jsx</code>, <code>SupervisorPanel.jsx</code></td></tr><tr><td><code>roles</code></td><td><code>idroles</code>, <code>nombre_rol</code>, <code>nombre</code></td><td><code>App.jsx</code>, <code>AdminPanel.jsx</code>, <code>ValidacionRegistros.jsx</code></td></tr><tr><td><code>personal</code></td><td><code>id</code>, <code>nombre_completo</code>, <code>documento</code>, <code>cargo</code>, <code>telefono</code>, <code>direccion</code>, <code>fecha_ingreso</code></td><td><code>AdminPanel.jsx</code></td></tr><tr><td><code>conjuntos</code></td><td><code>id</code>, <code>nombre</code>, <code>nit</code>, <code>ciudad</code>, <code>direccion</code>, <code>telefono</code>, <code>estado</code> (<code>activo</code>/<code>inactivo</code>)</td><td><code>AdminPanel.jsx</code></td></tr><tr><td><code>puestos</code></td><td><code>id</code>, <code>nombre</code>, <code>descripcion</code>, <code>idconjunto</code>, <code>estado</code> (<code>activo</code>/<code>inactivo</code>)</td><td><code>AdminPanel.jsx</code>, <code>SupervisorPanel.jsx</code></td></tr><tr><td><code>turnos</code></td><td><code>id</code>, <code>idusuario</code>, <code>vigilante</code>, <code>supervisor</code>, <code>fecha</code>, <code>hora_inicio</code>, <code>hora_fin</code>, <code>puesto</code>, <code>observaciones</code>, <code>estado</code> (<code>programado</code>, <code>aceptado</code>, <code>terminado</code>, <code>cerrado</code>), <code>fecha_aceptacion</code>, <code>fecha_terminado</code>, <code>nota_terminado</code>, <code>fecha_cierre</code>, <code>cerrado_por</code>, <code>observacion_cierre</code></td><td><code>AdminPanel.jsx</code>, <code>SupervisorPanel.jsx</code>, <code>ModalProgramarTurno.jsx</code>, <code>LibroRondas.jsx</code></td></tr><tr><td><code>accesos</code></td><td><code>id</code>, <code>idusuario</code>, <code>nombre_visitante</code>, <code>destino</code>, <code>placa</code>, <code>fecha_ingreso</code>, <code>fecha_salida</code></td><td><code>ControlAccesos.jsx</code>, <code>SupervisorVehiculos.jsx</code>, <code>AdminPanel.jsx</code></td></tr><tr><td><code>vehiculos_fijos</code></td><td><code>id</code>, <code>placa</code>, <code>propietario</code>, <code>destino</code>, <code>parqueadero</code>, <code>estado</code> (<code>activo</code>/<code>inactivo</code>)</td><td><code>AdminPanel.jsx</code>, <code>ControlAccesos.jsx</code>, <code>SupervisorVehiculos.jsx</code></td></tr><tr><td><code>parqueaderos_config</code></td><td><code>id</code> (registro fijo <code>1</code>), <code>cupo_visitantes</code> (`integer \</td><td>null`)</td><td><code>AdminPanel.jsx</code>, <code>ControlAccesos.jsx</code>, <code>SupervisorVehiculos.jsx</code></td></tr><tr><td><code>novedades</code></td><td><code>id</code> (o <code>idnovedades</code>/<code>idnovedad</code>), <code>idusuario</code>, <code>titulo</code>, <code>tipo_novedad</code>, <code>prioridad</code>, <code>descripcion</code>, <code>vigilante</code>, <code>nombre_vigilante</code>, <code>estado</code> (<code>Pendiente</code>, <code>En proceso</code>, <code>Resuelta</code>), <code>fecha</code>, <code>hora</code></td><td><code>RegistroNovedades.jsx</code>, <code>SupervisorPanel.jsx</code>, <code>VigilantePanel.jsx</code> (legado)</td></tr><tr><td><code>rondas</code></td><td><code>id</code>, <code>idusuario</code>, <code>vigilante</code>, <code>sector</code>, <code>observaciones</code>, <code>fecha_hora</code></td><td><code>RegistroRecorrido.jsx</code></td></tr><tr><td><code>ronda</code></td><td><code>idronda</code>, <code>estado</code></td><td><code>SupervisorPanel.jsx</code> (métricas de resumen), <code>VigilantePanel.jsx</code> (legado)</td></tr><tr><td><code>asistencias</code></td><td><code>estado</code> (<code>tarde</code>, <code>ausente</code>)</td><td><code>SupervisorPanel.jsx</code> (métricas de resumen)</td></tr><tr><td><code>objetos_perdidos</code></td><td><code>id</code>, <code>idusuario</code>, <code>articulo</code>, <code>ubicacion_hallazgo</code>, <code>estado</code> (<code>en_custodia</code>/<code>entregado</code>), <code>entregado_a</code>, <code>fecha_registro</code></td><td><code>ObjetosPerdidos.jsx</code>, <code>SupervisorObjetosPerdidos.jsx</code></td></tr><tr><td><code>pedidos</code></td><td><code>id</code>, <code>idusuario</code>, <code>nombre_pedido</code>, <code>destinatario</code>, <code>descripcion</code>, <code>estado</code> (<code>recibido</code>/<code>entregado</code>), <code>fecha_recepcion</code></td><td><code>ControlPedidos.jsx</code>, <code>SupervisorPedidos.jsx</code></td></tr><tr><td><code>equipos</code></td><td><code>id</code>, <code>idusuario</code>, <code>equipo</code>, <code>codigo</code>, <code>estado</code> (<code>Nuevo</code>, <code>Bueno</code>, <code>Regular</code>, <code>Dañado</code>), <code>responsable</code>, <code>fecha_entrega</code>, <code>asignado_por</code></td><td><code>SupervisorActivos.jsx</code>, <code>MisEquipos.jsx</code></td></tr><tr><td><code>advertencias</code></td><td><code>id</code>, <code>idusuario</code>, <code>vigilante</code>, <code>supervisor</code>, <code>motivo</code>, <code>descripcion</code>, <code>nivel</code> (<code>Leve</code>, <code>Moderado</code>, <code>Grave</code>), <code>fecha</code></td><td><code>SupervisorAdvertencias.jsx</code></td></tr><tr><td><code>mensajes_internos</code></td><td><code>id</code>, <code>remitente</code>, <code>destinatario</code>, <code>mensaje</code>, <code>contenido</code>, <code>fecha</code>, <code>created_at</code></td><td><code>AdminChat.jsx</code>, <code>SupervisorPanel.jsx</code>, <code>VigilantePanel.jsx</code> (legado)</td></tr></tbody></table>
+<div class="ficha-card"><h4 class="ficha-title">Funciones RPC en Supabase</h4>
+<ul class="ficha-list">
+<li><code>fn_validar_login(p_usuario, p_contrasena)</code>: valida credenciales contra el hash almacenado en la base de datos sin exponer contraseñas al frontend.</li>
+<li><code>fn_restablecer_contrasena(p_usuario, p_nombre, p_apellido, p_nueva)</code>: verifica identidad mediante correo/usuario + nombre + apellido y actualiza la contraseña.</li>
+</ul>
+</div>
+<h3>2.4 Sincronización en Tiempo Real</h3>
+<p>El proyecto combina suscripciones a canales <strong>Supabase Realtime</strong> (<code>postgres_changes</code>) con <strong>polling de respaldo cada 15 segundos</strong> (<code>setInterval</code>):</p>
+<ul>
+<li><strong>Tiempo real activo</strong>: <code>turnos</code>, <code>accesos</code>, <code>novedades</code>, <code>mensajes_internos</code>, <code>objetos_perdidos</code>, <code>pedidos</code>.
+</li>
+<li><strong>Respaldo por intervalo (15s)</strong>: <code>ContadorPendientes</code>, <code>ValidacionRegistros</code>, <code>LibroRondas</code>, <code>ControlAccesos</code>, <code>ObjetosPerdidos</code>, <code>ControlPedidos</code>, <code>MisEquipos</code>, <code>SupervisorObjetosPerdidos</code>, <code>SupervisorPedidos</code>, <code>SupervisorVehiculos</code>.
+</li>
+<li><strong>Eventos de ventana</strong>: <code>window.dispatchEvent(new Event('registros-actualizados'))</code> para sincronizar el contador de registros pendientes en la barra lateral de administración.
+</li>
+</ul>
+<h3>2.5 Hallazgos Técnicos, Inconsistencias y Deuda Técnica</h3>
+<div class="callout callout-warning"><div class="callout-title">WARNING</div><div>Los siguientes hallazgos se detectaron directamente al auditar el código fuente y son clave para la evolución del sistema:</div></div>
+<ol>
+<li><strong>Archivos legados desconectados del flujo principal</strong>:
+<ul>
+<li><span class="file-ref">index.js</span>: prototipo inicial en Vanilla JS con <code>localStorage</code> (<code>usuarios_sistema</code>) y redirección a archivos <code>.html</code> inexistentes en Vite.</li>
+<li><span class="file-ref">Login.jsx</span>: componente obsoleto que importa <code>../supabaseClient</code> (ruta rota; el cliente actual es <span class="file-ref">client.js</span>) y no valida <code>estado_registro</code>.</li>
+<li><span class="file-ref">VigilantePanel.jsx</span>: panel antiguo no importado en <code>App.jsx</code>. Incluye un chat <code>Vigilante ↔ Supervisor</code> que ordena por <code>created_at</code>, mientras <code>AdminChat</code> y <code>SupervisorPanel</code> ordenan por <code>fecha</code>.</li>
+</ul>
+</li>
+<li><strong>Dualidad de tablas para rondas (<code>rondas</code> vs <code>ronda</code>)</strong>:
+<ul>
+<li><span class="file-ref">RegistroRecorrido.jsx</span> inserta y consulta en la tabla <code>rondas</code>.</li>
+<li><span class="file-ref">SupervisorPanel.jsx</span> consulta la tabla <code>ronda</code> (en singular) para los indicadores de rondas realizadas/pendientes.</li>
+</ul>
+</li>
+<li><strong>Campo de documento no persistido en el registro</strong>:
+<ul>
+<li>En <span class="file-ref">App.jsx</span>, el modal de registro solicita <code>Número de Documento</code> (<code>regDocumento</code>), pero al insertar en <code>usuarios</code> este campo no se envía.</li>
+</ul>
+</li>
+<li><strong>Asignación automática de rol por subcadena de correo</strong>:
+<ul>
+<li>En <code>handleRegistro</code> (<span class="file-ref">App.jsx</span>), si el correo contiene <code>'admin'</code> o <code>'supervisor'</code> asigna <code>idroles</code> <code>1</code> o <code>2</code> respectivamente; si un usuario externo incluye esas palabras en su correo, quedaría preasignado a un rol superior aunque sujeto a aprobación administrativa.</li>
+</ul>
+</li>
+<li><strong>Formulario de contacto sin backend</strong>:
+<ul>
+<li>El formulario "Contáctenos" en <span class="file-ref">App.jsx</span> solo dispara una alerta local <code>Swal.fire</code> sin guardar en Supabase ni enviar correo.</li>
+</ul>
+</li>
+<li><strong>Responsividad asimétrica en el menú móvil</strong>:
+<ul>
+<li>El botón <code>menu-toggle</code> y el cajón deslizante en <span class="file-ref">roles-theme.css</span> tienen reglas bajo el selector <code>body[data-role="admin"]</code>, dejando sin estilos móviles específicos de cajón al sidebar de <code>supervisor</code> y <code>vigilante</code>.</li>
+</ul>
+</li>
+<li><strong>Variables de entorno y enlace roto en HTML</strong>:
+<ul>
+<li><span class="file-ref">.env</span> se encuentra vacío en el workspace.</li>
+<li><span class="file-ref">index.html</span> contiene un <code>&lt;link&gt;</code> con sintaxis Markdown accidental en la línea 6 (aunque la línea 8 carga correctamente Bootstrap Icons).</li>
+<li>No existen archivos <code>.sql</code> locales en el repo (p. ej. <code>sql/admin_parqueaderos_y_turnos.sql</code> referenciado en <span class="file-ref">AdminPanel.jsx</span>).</li>
+</ul>
+</li>
+</ol>
+<hr>
+<h2>3. Arquitectura Jerárquica de Módulos</h2>
+<div class="arch-grid"><div class="arch-box"><div class="arch-title">MOD-01: Portal Público, Autenticación y Control de Acceso</div><ul><li>MOD-01.01 Landing y Navegación Pública</li><li>MOD-01.02 Contacto Comercial</li><li>MOD-01.03 Autenticación y Sesión</li><li>MOD-01.04 Registro de Usuarios</li><li>MOD-01.05 Recuperación de Contraseña</li><li>MOD-01.06 Dashboard Shell y Navegación por Rol</li></ul></div><div class="arch-box"><div class="arch-title">MOD-02: Administración Central</div><ul><li>MOD-02.01 Métricas Globales Admin</li><li>MOD-02.02 Validación de Registros</li><li>MOD-02.03 Gestión de Cuentas</li><li>MOD-02.04 Auditoría y Cierre de Turnos</li><li>MOD-02.05 Gestión de Puestos</li><li>MOD-02.06 Gestión de Conjuntos</li><li>MOD-02.07 Parqueaderos de Visitantes</li><li>MOD-02.08 Vehículos Fijos</li><li>MOD-02.09 Información Laboral</li><li>MOD-02.10 Chat Admin-Supervisor</li></ul></div><div class="arch-box"><div class="arch-title">MOD-03: Supervisión Operativa</div><ul><li>MOD-03.01 Resumen Operativo</li><li>MOD-03.02 Gestión de Novedades</li><li>MOD-03.03 Registro Directo de Novedades</li><li>MOD-03.04 Programación de Turnos</li><li>MOD-03.05 Advertencias Disciplinarias</li><li>MOD-03.06 Gestión de Activos/Equipos</li><li>MOD-03.07 Supervisión de Objetos Perdidos</li><li>MOD-03.08 Supervisión de Pedidos</li><li>MOD-03.09 Vehículos de Visitantes</li><li>MOD-03.10 Chat Supervisor-Admin</li></ul></div><div class="arch-box"><div class="arch-title">MOD-04: Operación de Vigilancia</div><ul><li>MOD-04.01 Libro de Rondas y Turnos</li><li>MOD-04.02 Control de Accesos y Placas</li><li>MOD-04.03 Registro de Novedades</li><li>MOD-04.04 Registro de Recorrido</li><li>MOD-04.05 Objetos Perdidos</li><li>MOD-04.06 Control de Pedidos</li><li>MOD-04.07 Mis Equipos Asignados</li></ul></div><div class="arch-box"><div class="arch-title">MOD-05: Infraestructura Transversal y Legado</div><ul><li>MOD-05.01 Cliente Supabase y Entorno</li><li>MOD-05.02 Motor Realtime y Polling</li><li>MOD-05.03 Tematización por Rol</li><li>MOD-05.04 Componentes Legados</li></ul></div></div>
+<hr>
+<h2>4. Requerimientos Funcionales (RF)</h2>
+<table><thead><tr><th>Código</th><th>Nombre del Requerimiento</th><th>Descripción Detallada</th><th>Rol / Actor</th><th>Módulo(s) Asociado(s)</th></tr></thead><tbody><tr><td><strong>RF-01</strong></td><td>Visualización de portal informativo y contacto</td><td>El sistema debe presentar una landing page pública con barra de navegación, vista previa operativa, catálogo de módulos y un formulario de contacto con validación de campos obligatorios.</td><td>Visitante / Público</td><td><code>MOD-01.01</code>, <code>MOD-01.02</code></td></tr><tr><td><strong>RF-02</strong></td><td>Autenticación segura mediante RPC</td><td>El sistema debe validar el usuario/correo y contraseña invocando la función remota <code>fn_validar_login</code>, recuperando luego los datos del perfil sin incluir la contraseña ni su hash.</td><td>Todos los roles</td><td><code>MOD-01.03</code></td></tr><tr><td><strong>RF-03</strong></td><td>Bloqueo por estado de registro</td><td>El sistema debe impedir el acceso al panel si <code>estado_registro</code> es <code>'pendiente'</code> o <code>'rechazado'</code>, mostrando mensajes informativos diferenciados al usuario.</td><td>Todos los roles</td><td><code>MOD-01.03</code>, <code>MOD-02.02</code></td></tr><tr><td><strong>RF-04</strong></td><td>Registro de nuevas cuentas con aprobación previa</td><td>El sistema debe permitir el autorregistro de usuarios almacenando la cuenta en estado <code>'pendiente'</code> e impidiendo correos o usuarios duplicados (<code>23505</code>).</td><td>Nuevo usuario</td><td><code>MOD-01.04</code></td></tr><tr><td><strong>RF-05</strong></td><td>Restablecimiento de contraseña verificado</td><td>El sistema debe permitir cambiar la contraseña verificando coincidencia de nueva contraseña/confirmación y validando usuario, nombre y apellido vía <code>fn_restablecer_contrasena</code>.</td><td>Todos los roles</td><td><code>MOD-01.05</code></td></tr><tr><td><strong>RF-06</strong></td><td>Cierre de sesión y aislamiento por rol</td><td>El sistema debe renderizar dinámicamente el menú y las vistas permitidas según el rol normalizado (<code>admin</code>, <code>supervisor</code>, <code>vigilante</code>) y permitir cerrar sesión previa confirmación limpiando <code>sessionStorage</code>.</td><td>Todos los roles</td><td><code>MOD-01.03</code>, <code>MOD-01.06</code></td></tr><tr><td><strong>RF-07</strong></td><td>Validación administrativa de cuentas</td><td>El administrador debe visualizar conteos de cuentas pendientes, aprobadas y rechazadas (incluyendo badge dinámico en el menú lateral), filtrar/buscar cuentas y aprobar o rechazar registros.</td><td>Administrador</td><td><code>MOD-02.02</code></td></tr><tr><td><strong>RF-08</strong></td><td>Administración y consulta de usuarios</td><td>El administrador debe listar cuentas del sistema, filtrar por rol, buscar por nombre/usuario, consultar ficha detallada y eliminar cuentas (protegiendo la propia cuenta y al último administrador).</td><td>Administrador</td><td><code>MOD-02.03</code></td></tr><tr><td><strong>RF-09</strong></td><td>Gestión CRUD de conjuntos y puestos</td><td>El administrador debe crear, editar, buscar, activar/inactivar y eliminar conjuntos residenciales y puestos de trabajo vinculados; al renombrar un puesto, debe propagar el nombre a los turnos existentes.</td><td>Administrador</td><td><code>MOD-02.05</code>, <code>MOD-02.06</code></td></tr><tr><td><strong>RF-10</strong></td><td>Gestión de información laboral del personal</td><td>El administrador debe registrar y eliminar empleados en la tabla <code>personal</code> con documento, nombre completo, cargo, teléfono, dirección y fecha de ingreso.</td><td>Administrador</td><td><code>MOD-02.09</code></td></tr><tr><td><strong>RF-11</strong></td><td>Configuración de cupo de parqueaderos visitantes</td><td>El administrador debe definir, modificar o eliminar el límite máximo de vehículos visitantes simultáneos (<code>parqueaderos_config</code>) y visualizar ocupación, disponibilidad y vehículos dentro en tiempo real.</td><td>Administrador</td><td><code>MOD-02.07</code></td></tr><tr><td><strong>RF-12</strong></td><td>Gestión de vehículos fijos</td><td>El administrador debe registrar, editar, buscar, activar/inactivar y eliminar vehículos fijos (placa única normalizada, propietario, destino, parqueadero) que quedan exentos del cupo de visitantes.</td><td>Administrador</td><td><code>MOD-02.08</code></td></tr><tr><td><strong>RF-13</strong></td><td>Programación de turnos a vigilantes</td><td>El supervisor debe buscar y seleccionar vigilantes aprobados, elegir fecha, horario, puesto activo e instrucciones, y asignar turnos dirigidos exclusivamente al vigilante seleccionado.</td><td>Supervisor</td><td><code>MOD-03.04</code></td></tr><tr><td><strong>RF-14</strong></td><td>Eliminación controlada de turnos programados</td><td>El supervisor debe poder eliminar únicamente turnos que permanezcan en estado <code>'programado'</code>, impidiendo borrar turnos ya aceptados, terminados o cerrados.</td><td>Supervisor</td><td><code>MOD-03.04</code></td></tr><tr><td><strong>RF-15</strong></td><td>Ciclo de aceptación y entrega de turnos por vigilante</td><td>El vigilante debe consultar sus turnos asignados (hoy en adelante o en curso), aceptar turnos el día correspondiente (<code>aceptado</code>) y finalizarlos (<code>terminado</code>) registrando una nota opcional de entrega.</td><td>Vigilante</td><td><code>MOD-04.01</code></td></tr><tr><td><strong>RF-16</strong></td><td>Revisión, cierre y reapertura de turnos</td><td>El administrador debe filtrar turnos (abiertos, por cerrar, cerrados, fecha, búsqueda), ver su trazabilidad completa, cerrar turnos (normal o forzado con observación) y reabrir turnos cerrados a su estado previo.</td><td>Administrador</td><td><code>MOD-02.04</code></td></tr><tr><td><strong>RF-17</strong></td><td>Tablero de resumen operativo de supervisión</td><td>El supervisor debe visualizar métricas consolidadas de rondas realizadas/pendientes, llegadas tarde, ausencias y total de novedades registradas.</td><td>Supervisor</td><td><code>MOD-03.01</code></td></tr><tr><td><strong>RF-18</strong></td><td>Reporte y edición de novedades operativas</td><td>El vigilante debe registrar y editar novedades propias con título, prioridad (<code>baja</code>, <code>media</code>, <code>alta</code>) y descripción; el supervisor debe poder registrar novedades directas, filtrarlas, cambiarles el estado (<code>Pendiente</code>, <code>En proceso</code>, <code>Resuelta</code>) y eliminarlas.</td><td>Vigilante / Supervisor</td><td><code>MOD-03.02</code>, <code>MOD-03.03</code>, <code>MOD-04.03</code></td></tr><tr><td><strong>RF-19</strong></td><td>Registro de recorridos en libro digital</td><td>El vigilante debe registrar y editar sus recorridos indicando sector recorrido y observaciones, generando historial cronológico asociado a su usuario.</td><td>Vigilante</td><td><code>MOD-04.04</code></td></tr><tr><td><strong>RF-20</strong></td><td>Control de accesos peatonales y vehiculares</td><td>El vigilante debe registrar y editar ingresos de visitantes (nombre, destino, placa opcional), y tanto vigilante como supervisor deben registrar ingresos y salidas vehiculares con autocompletado de vehículos fijos, bloqueo de placa duplicada dentro y validación de cupo de parqueaderos.</td><td>Vigilante / Supervisor</td><td><code>MOD-04.02</code>, <code>MOD-03.09</code></td></tr><tr><td><strong>RF-21</strong></td><td>Gestión de objetos perdidos</td><td>El vigilante debe registrar, editar y marcar como entregados los objetos hallados en custodia; el supervisor debe monitorear en tiempo real todos los objetos filtrando por vigilante, estado y fecha, y poder eliminarlos.</td><td>Vigilante / Supervisor</td><td><code>MOD-04.05</code>, <code>MOD-03.07</code></td></tr><tr><td><strong>RF-22</strong></td><td>Control de pedidos y deliveries</td><td>El vigilante debe registrar, editar y actualizar el estado (<code>recibido</code> / <code>entregado</code>) de pedidos recibidos en portería; el supervisor debe supervisarlos con filtros y capacidad de eliminación.</td><td>Vigilante / Supervisor</td><td><code>MOD-04.06</code>, <code>MOD-03.08</code></td></tr><tr><td><strong>RF-23</strong></td><td>Gestión de activos y dotación de equipos</td><td>El supervisor debe crear equipos en inventario, actualizar su estado físico (<code>Nuevo</code>, <code>Bueno</code>, <code>Regular</code>, <code>Dañado</code>), asignarlos o reasignarlos a vigilantes y eliminarlos; el vigilante debe visualizar sus equipos asignados.</td><td>Supervisor / Vigilante</td><td><code>MOD-03.06</code>, <code>MOD-04.07</code></td></tr><tr><td><strong>RF-24</strong></td><td>Registro de advertencias disciplinarias</td><td>El supervisor debe registrar llamados de atención contra vigilantes indicando motivo, descripción y gravedad (<code>Leve</code>, <code>Moderado</code>, <code>Grave</code>), consultar contadores/filtros por historial y eliminar registros.</td><td>Supervisor</td><td><code>MOD-03.05</code></td></tr><tr><td><strong>RF-25</strong></td><td>Mensajería interna Administrador ↔ Supervisor</td><td>El administrador y el supervisor deben intercambiar mensajes en tiempo real en un chat bidireccional, con soporte para editar y eliminar mensajes propios.</td><td>Administrador / Supervisor</td><td><code>MOD-02.10</code>, <code>MOD-03.10</code></td></tr></tbody></table>
+<hr>
+<h2>5. Requerimientos No Funcionales (RNF)</h2>
+<table><thead><tr><th>Código</th><th>Categoría</th><th>Descripción y Criterio Verificable</th><th>Módulos Impactados</th></tr></thead><tbody><tr><td><strong>RNF-01</strong></td><td>Seguridad - Confidencialidad</td><td>Las consultas a la tabla <code>usuarios</code> desde el frontend nunca deben seleccionar ni exponer la columna <code>contrasena</code> (hash/salt); la verificación debe ejecutarse exclusivamente en PostgreSQL vía RPC <code>fn_validar_login</code>.</td><td><code>MOD-01.03</code>, <code>MOD-02.02</code>, <code>MOD-02.03</code>, <code>MOD-03.04</code></td></tr><tr><td><strong>RNF-02</strong></td><td>Seguridad - Prevención XSS</td><td>Todo texto proveniente de la base de datos inyectado en plantillas HTML de <code>SweetAlert2</code> en administración debe ser sanitizado mediante escape de caracteres especiales (<code>esc()</code>).</td><td><code>MOD-02.03</code>..<code>MOD-02.08</code></td></tr><tr><td><strong>RNF-03</strong></td><td>Seguridad - Gestión de Sesión</td><td>La sesión activa debe almacenarse en <code>sessionStorage</code> (aislada al ciclo de vida de la pestaña) y purgar residuos previos de <code>localStorage</code>.</td><td><code>MOD-01.03</code></td></tr><tr><td><strong>RNF-04</strong></td><td>Integridad y Concurrencia</td><td>Las transiciones críticas de estado (<code>turnos</code> en aceptación/cierre/reapertura y <code>accesos</code> en registro de salida o doble ingreso de placa) deben aplicar verificación optimista sobre el estado previo y revalidación fresca contra BD antes de confirmar.</td><td><code>MOD-02.04</code>, <code>MOD-03.09</code>, <code>MOD-04.01</code>, <code>MOD-04.02</code></td></tr><tr><td><strong>RNF-05</strong></td><td>Disponibilidad y Tiempo Real</td><td>Los módulos operativos críticos (<code>turnos</code>, <code>accesos</code>, <code>novedades</code>, <code>mensajes_internos</code>, <code>objetos_perdidos</code>, <code>pedidos</code>) deben reflejar cambios mediante <code>postgres_changes</code> de Supabase Realtime y contar con respaldo automático por polling cada <code>15 s</code> si el canal WebSocket no está disponible.</td><td><code>MOD-05.02</code> y todos los operativos</td></tr><tr><td><strong>RNF-06</strong></td><td>Usabilidad y Experiencia de Rol</td><td>La interfaz debe adaptar automáticamente su identidad visual (paleta CSS, radios, patrón de fondo y acentos) según <code>body[data-role]</code> (<code>vigilante</code>, <code>supervisor</code>, <code>admin</code>) y proveer retroalimentación inmediata mediante toasts y diálogos de confirmación para acciones destructivas.</td><td><code>MOD-01.06</code>, <code>MOD-05.03</code></td></tr><tr><td><strong>RNF-07</strong></td><td>Compatibilidad y Diseño Responsivo</td><td>El portal público y el panel de administración deben adaptarse a pantallas de escritorio, tablet (<code>&lt;= 991px</code>) y móvil (<code>&lt;= 575px</code>) con menú lateral deslizable y pestañas con scroll horizontal; debe extenderse el mismo soporte móvil a <code>supervisor</code> y <code>vigilante</code>.</td><td><code>MOD-01.06</code>, <code>MOD-05.03</code></td></tr><tr><td><strong>RNF-08</strong></td><td>Rendimiento en Consultas</td><td>Las consultas iniciales deben ejecutarse en paralelo (<code>Promise.all</code>), los listados históricos voluminosos como vehículos en supervisión deben acotarse (<code>limit(300)</code>), y los filtros en memoria deben memorizarse con <code>useMemo</code>.</td><td><code>MOD-02</code>, <code>MOD-03</code>, <code>MOD-04</code></td></tr><tr><td><strong>RNF-09</strong></td><td>Portabilidad y Configuración</td><td>Las credenciales y URL del backend Supabase deben inyectarse exclusivamente mediante variables de entorno Vite (<code>VITE_SUPABASE_URL</code>, <code>VITE_SUPABASE_PUBLISHABLE_KEY</code>), registrando error explícito si faltan.</td><td><code>MOD-05.01</code></td></tr><tr><td><strong>RNF-10</strong></td><td>Mantenibilidad y Resiliencia de Errores</td><td>Los componentes deben traducir códigos de error PostgreSQL/PostgREST comunes (<code>23505</code>, <code>23503</code>, <code>42P01</code>, <code>42703</code>, <code>PGRST204</code>, <code>PGRST205</code>) a mensajes accionables en español y aislar errores por recurso para no bloquear todo el panel.</td><td><code>MOD-02</code>, <code>MOD-03</code>, <code>MOD-04</code></td></tr></tbody></table>
+<hr>
+<h2>6. Desglose Detallado de Módulos, Submódulos y Fichas Técnicas</h2>
+<hr>
+<h3 class="mod-parent-title">MÓDULO PADRE <code>MOD-01</code>: Portal Público, Autenticación y Control de Acceso</h3>
+<table><thead><tr><th>Campo</th><th>Especificación</th></tr></thead><tbody><tr><td><strong>Código</strong></td><td><code>MOD-01</code></td></tr><tr><td><strong>Nombre</strong></td><td>Portal Público, Autenticación y Control de Acceso</td></tr><tr><td><strong>Archivos fuente</strong></td><td><span class="file-ref">src/App.jsx</span>, <span class="file-ref">src/components/Navbar.jsx</span>, <span class="file-ref">src/App.css</span></td></tr><tr><td><strong>Actores</strong></td><td>Visitante no autenticado, Vigilante, Supervisor, Administrador</td></tr><tr><td><strong>Descripción</strong></td><td>Punto de entrada de la aplicación. Gestiona la landing page comercial, la autenticación contra Supabase, el registro de aspirantes, la recuperación de credenciales, la persistencia de sesión y el enrutamiento lógico hacia los paneles por rol.</td></tr><tr><td><strong>Submódulos derivados</strong></td><td><code>MOD-01.01</code>, <code>MOD-01.02</code>, <code>MOD-01.03</code>, <code>MOD-01.04</code>, <code>MOD-01.05</code>, <code>MOD-01.06</code></td></tr><tr><td><strong>RF / RNF asociados</strong></td><td><code>RF-01</code> a <code>RF-06</code> / <code>RNF-01</code>, <code>RNF-03</code>, <code>RNF-06</code>, <code>RNF-07</code></td></tr></tbody></table>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-01.01</code> — Landing Page Informativa y Navegación Pública</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-01.01</code> — <em>Landing Page Informativa y Navegación Pública</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-01</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">Navbar.jsx</span>, <span class="file-ref">App.jsx</span></li>
+<li><strong>Actor(es)</strong>: Público general / Visitante</li>
+<li><strong>Objetivo</strong>: Presentar la propuesta de valor de CentralGuard y sus módulos operativos con navegación fluida por anclas.</li>
+<li><strong>Entradas</strong>: Clics en enlaces (<code>INICIO</code>, <code>¿PARA QUÉ FUNCIONA?</code>, <code>CONTÁCTENOS</code>) y botones CTA (<code>Registrarse</code>, <code>Iniciar Sesión</code>, <code>Explora las Funciones</code>).</li>
+<li><strong>Proceso</strong>: <code>scrollToSection(id)</code> ejecuta <code>scrollIntoView({ behavior: 'smooth' })</code>; los botones de acceso abren los modales correspondientes. Muestra tarjetas estáticas de actividad en vivo y los 5 módulos destacados.</li>
+<li><strong>Salidas</strong>: Desplazamiento suave a secciones o apertura de modales de acceso/registro.</li>
+<li><strong>Tablas / RPCs</strong>: Ninguna.</li>
+<li><strong>Requerimientos</strong>: <code>RF-01</code>, <code>RNF-06</code>, <code>RNF-07</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-01.02</code> — Formulario de Contacto Comercial</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-01.02</code> — <em>Formulario de Contacto Comercial</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-01</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">App.jsx</span></li>
+<li><strong>Actor(es)</strong>: Público general / Cliente potencial</li>
+<li><strong>Objetivo</strong>: Capturar solicitudes de implementación de CentralGuard para copropiedades.</li>
+<li><strong>Entradas</strong>: Nombre completo, correo electrónico, mensaje o solicitud (todos <code>required</code>).</li>
+<li><strong>Proceso</strong>: Al enviar el formulario intercepta <code>onSubmit</code>, previene recarga y dispara <code>Swal.fire('¡Enviado!', ...)</code>. <em>(Nota: actualmente no persiste en BD ni envía correo).</em></li>
+<li><strong>Salidas</strong>: Notificación visual de envío exitoso.</li>
+<li><strong>Tablas / RPCs</strong>: Ninguna (pendiente de integración backend).</li>
+<li><strong>Requerimientos</strong>: <code>RF-01</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-01.03</code> — Inicio de Sesión y Gestión de Sesión por Rol</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-01.03</code> — <em>Inicio de Sesión y Gestión de Sesión por Rol</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-01</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">App.jsx</span>, <span class="file-ref">App.jsx</span></li>
+<li><strong>Actor(es)</strong>: Vigilante, Supervisor, Administrador</li>
+<li><strong>Objetivo</strong>: Autenticar usuarios de forma segura, validar su estado de aprobación y establecer la sesión activa.</li>
+<li><strong>Entradas</strong>: Usuario o correo (<code>emailInput</code>), contraseña (<code>passwordInput</code>) con toggle de visibilidad (<code>verPassword</code>).</li>
+<li><strong>Proceso</strong>:<br>1. Invoca <code>supabase.rpc('fn_validar_login', { p_usuario, p_contrasena })</code>.<br>2. Consulta <code>usuarios</code> (sin contraseña) y verifica <code>estado_registro</code> (<code>pendiente</code> / <code>rechazado</code> bloquean ingreso).<br>3. Consulta <code>roles</code> para resolver el nombre del rol y lo normaliza (<code>normalizeRole</code>).<br>4. Almacena <code>{ idusuario, email, nombre, rol }</code> en estado y <code>sessionStorage</code>.</li>
+<li><strong>Salidas</strong>: Acceso al dashboard del rol correspondiente, alerta de bienvenida o bloqueo informativo.</li>
+<li><strong>Tablas / RPCs</strong>: RPC <code>fn_validar_login</code>, tablas <code>usuarios</code>, <code>roles</code>.</li>
+<li><strong>Requerimientos</strong>: <code>RF-02</code>, <code>RF-03</code>, <code>RF-06</code>, <code>RNF-01</code>, <code>RNF-03</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-01.04</code> — Registro de Nuevos Usuarios con Aprobación Pendiente</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-01.04</code> — <em>Registro de Nuevos Usuarios con Aprobación Pendiente</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-01</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">App.jsx</span>, <span class="file-ref">App.jsx</span></li>
+<li><strong>Actor(es)</strong>: Nuevo usuario / Aspirante</li>
+<li><strong>Objetivo</strong>: Permitir la creación de cuentas nuevas sujetas a validación por el administrador.</li>
+<li><strong>Entradas</strong>: Nombre (<code>regNombre</code>), Apellido (<code>regApellido</code>), Documento (<code>regDocumento</code>), Correo (<code>regCorreo</code>), Contraseña (<code>regPassword</code>).</li>
+<li><strong>Proceso</strong>: Determina <code>idRolAsignado</code> (<code>1</code> si correo incluye <code>'admin'</code>, <code>2</code> si <code>'supervisor'</code>, por defecto <code>3</code>), inserta en <code>usuarios</code> con <code>estado_registro: 'pendiente'</code>. Maneja error de unicidad <code>23505</code>. <em>(Nota: <code>regDocumento</code> se solicita en UI pero no se incluye en el <code>insert</code> actual).</em></li>
+<li><strong>Salidas</strong>: Registro creado en estado pendiente y mensaje informativo al usuario.</li>
+<li><strong>Tablas / RPCs</strong>: Tabla <code>usuarios</code> (<code>INSERT</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-04</code>, <code>RNF-10</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-01.05</code> — Restablecimiento de Contraseña</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-01.05</code> — <em>Restablecimiento de Contraseña</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-01</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">App.jsx</span>, <span class="file-ref">App.jsx</span></li>
+<li><strong>Actor(es)</strong>: Usuario registrado</li>
+<li><strong>Objetivo</strong>: Permitir al usuario recuperar el acceso cambiando su contraseña tras confirmar sus datos personales.</li>
+<li><strong>Entradas</strong>: Usuario o correo (<code>recUsuario</code>), Nombre (<code>recNombre</code>), Apellido (<code>recApellido</code>), Nueva contraseña (<code>recNueva</code>, mín. 6 caracteres), Confirmación (<code>recConfirmar</code>).</li>
+<li><strong>Proceso</strong>: Valida igualdad entre <code>recNueva</code> y <code>recConfirmar</code>; invoca <code>supabase.rpc('fn_restablecer_contrasena', ...)</code>. Si retorna <code>true</code>, limpia campos, prellena el usuario en el modal de login y lo abre.</li>
+<li><strong>Salidas</strong>: Contraseña actualizada en BD y redirección al modal de inicio de sesión.</li>
+<li><strong>Tablas / RPCs</strong>: RPC <code>fn_restablecer_contrasena</code>.</li>
+<li><strong>Requerimientos</strong>: <code>RF-05</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-01.06</code> — Dashboard Shell, Menú Lateral Adaptativo y Cierre de Sesión</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-01.06</code> — <em>Dashboard Shell, Menú Lateral Adaptativo y Cierre de Sesión</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-01</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">App.jsx</span>, <span class="file-ref">roles-theme.css</span></li>
+<li><strong>Actor(es)</strong>: Vigilante, Supervisor, Administrador</li>
+<li><strong>Objetivo</strong>: Proveer la estructura contenedora de navegación lateral, barra superior con indicador de estado operativo, conmutación de submódulos por rol y cierre seguro de sesión.</li>
+<li><strong>Entradas</strong>: Rol activo (<code>rol</code>), sección seleccionada, botón hamburguesa móvil (<code>menuAbierto</code>), acción de <code>Cerrar sesión</code>.</li>
+<li><strong>Proceso</strong>: Renderiza opciones de menú exclusivas del rol (<code>vigilante</code>: 6 vistas; <code>supervisor</code>: 10 vistas; <code>admin</code>: 2 vistas principales + pestañas internas), aplica <code>data-role</code> al <code>&lt;body&gt;</code> y confirma logout con <code>Swal.fire</code> antes de limpiar <code>sessionStorage</code>.</li>
+<li><strong>Salidas</strong>: Vista activa del submódulo seleccionado o retorno a la landing pública tras logout.</li>
+<li><strong>Tablas / RPCs</strong>: Indirectamente <code>ContadorPendientes</code> (<code>usuarios</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-06</code>, <code>RNF-03</code>, <code>RNF-06</code>, <code>RNF-07</code>.</li>
+</ul>
+</div>
+<hr>
+<h3 class="mod-parent-title">MÓDULO PADRE <code>MOD-02</code>: Administración Central del Sistema</h3>
+<table><thead><tr><th>Campo</th><th>Especificación</th></tr></thead><tbody><tr><td><strong>Código</strong></td><td><code>MOD-02</code></td></tr><tr><td><strong>Nombre</strong></td><td>Administración Central del Sistema</td></tr><tr><td><strong>Archivos fuente</strong></td><td><span class="file-ref">AdminPanel.jsx</span>, <span class="file-ref">ValidacionRegistros.jsx</span>, <span class="file-ref">AdminChat.jsx</span></td></tr><tr><td><strong>Actores</strong></td><td>Administrador (<code>rol === 'admin'</code>)</td></tr><tr><td><strong>Descripción</strong></td><td>Consola administrativa integral para gobierno de cuentas, aprobación de registros, cierre de turnos, parametrización de puestos, conjuntos, parqueaderos, vehículos fijos, personal y comunicación con supervisión.</td></tr><tr><td><strong>Submódulos derivados</strong></td><td><code>MOD-02.01</code> a <code>MOD-02.10</code></td></tr><tr><td><strong>RF / RNF asociados</strong></td><td><code>RF-07</code> a <code>RF-12</code>, <code>RF-16</code>, <code>RF-25</code> / <code>RNF-01</code>, <code>RNF-02</code>, <code>RNF-04</code>, <code>RNF-05</code>, <code>RNF-08</code>, <code>RNF-10</code></td></tr></tbody></table>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-02.01</code> — Tablero de Métricas Globales de Administración</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-02.01</code> — <em>Tablero de Métricas Globales de Administración</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-02</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">AdminPanel.jsx</span>, <span class="file-ref">AdminPanel.jsx</span></li>
+<li><strong>Actor(es)</strong>: Administrador</li>
+<li><strong>Objetivo</strong>: Presentar un resumen cuantitativo en tiempo real del estado del sistema y navegar entre sus 8 pestañas administrativas.</li>
+<li><strong>Entradas</strong>: Carga paralela (<code>Promise.all</code>) de 9 recursos de Supabase + actualizaciones en vivo por Realtime (<code>turnos</code>, <code>accesos</code>) + botón manual <code>Actualizar datos</code>.</li>
+<li><strong>Proceso</strong>: Calcula tarjetas KPI: total de <code>usuarios</code>, <code>turnosAbiertos</code> (<code>estado !== 'cerrado'</code>), <code>puestos</code>, <code>conjuntos</code>, ocupación de parqueaderos (<code>ocupados / cupo ?? '∞'</code>) y <code>personal</code>. Muestra badges de alerta en pestañas (<code>turnosPorCerrar</code>, <code>lleno</code>).</li>
+<li><strong>Salidas</strong>: 6 tarjetas estadísticas y barra de navegación por pestañas.</li>
+<li><strong>Tablas / RPCs</strong>: <code>usuarios</code>, <code>roles</code>, <code>personal</code>, <code>conjuntos</code>, <code>puestos</code>, <code>turnos</code>, <code>vehiculos_fijos</code>, <code>parqueaderos_config</code>, <code>accesos</code>.</li>
+<li><strong>Requerimientos</strong>: <code>RNF-05</code>, <code>RNF-08</code>, <code>RNF-10</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-02.02</code> — Validación y Aprobación de Registros de Usuarios</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-02.02</code> — <em>Validación y Aprobación de Registros de Usuarios</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-02</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">ValidacionRegistros.jsx</span></li>
+<li><strong>Actor(es)</strong>: Administrador</li>
+<li><strong>Objetivo</strong>: Revisar, aprobar o rechazar solicitudes de registro nuevas antes de habilitar el inicio de sesión.</li>
+<li><strong>Entradas</strong>: Filtro de estado (<code>pendiente</code>, <code>rechazado</code>, <code>aprobado</code>, <code>todos</code>), búsqueda por nombre/correo, acción <code>Aceptar</code> o <code>Rechazar</code>.</li>
+<li><strong>Proceso</strong>: Consulta <code>usuarios</code> y <code>roles</code> cada <code>15s</code> y bajo demanda. Solicita confirmación con <code>Swal.fire</code>, actualiza <code>estado_registro</code> (<code>'aprobado'</code> o <code>'rechazado'</code>) y emite el evento <code>registros-actualizados</code> para refrescar <code>ContadorPendientes</code> en el menú lateral.</li>
+<li><strong>Salidas</strong>: Cuenta habilitada o bloqueada; actualización del contador rojo de pendientes en sidebar.</li>
+<li><strong>Tablas / RPCs</strong>: <code>usuarios</code> (<code>SELECT</code>, <code>UPDATE</code>), <code>roles</code> (<code>SELECT</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-03</code>, <code>RF-07</code>, <code>RNF-01</code>, <code>RNF-05</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-02.03</code> — Gestión y Consulta de Cuentas de Usuario</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-02.03</code> — <em>Gestión y Consulta de Cuentas de Usuario</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-02</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">AdminPanel.jsx</span>, <span class="file-ref">AdminPanel.jsx</span></li>
+<li><strong>Actor(es)</strong>: Administrador</li>
+<li><strong>Objetivo</strong>: Consultar las cuentas registradas en el sistema, inspeccionar su detalle y depurar cuentas no deseadas.</li>
+<li><strong>Entradas</strong>: Filtro por rol (<code>filtroRol</code>), barra <code>CampoBusqueda</code> (<code>busqueda</code>), acciones <code>Ver</code> y <code>Eliminar</code>.</li>
+<li><strong>Proceso</strong>: <code>verCuenta</code> muestra tabla HTML sanitizada con <code>esc()</code>. <code>eliminarCuenta</code> impide eliminar la propia sesión activa y al último administrador (<code>idroles === 1</code>), confirma borrado y maneja errores de integridad referencial (<code>23503</code>) o RLS.</li>
+<li><strong>Salidas</strong>: Modal de detalle de cuenta o eliminación definitiva de <code>usuarios</code>.</li>
+<li><strong>Tablas / RPCs</strong>: <code>usuarios</code> (<code>SELECT</code>, <code>DELETE</code>), <code>roles</code> (<code>SELECT</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-08</code>, <code>RNF-01</code>, <code>RNF-02</code>, <code>RNF-10</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-02.04</code> — Auditoría, Cierre y Reapertura de Turnos</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-02.04</code> — <em>Auditoría, Cierre y Reapertura de Turnos</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-02</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">AdminPanel.jsx</span>, <span class="file-ref">AdminPanel.jsx</span></li>
+<li><strong>Actor(es)</strong>: Administrador</li>
+<li><strong>Objetivo</strong>: Supervisar el ciclo completo de los turnos asignados a vigilantes, cerrar turnos terminados (o forzar cierre) y reabrirlos si es necesario.</li>
+<li><strong>Entradas</strong>: Filtros (<code>abiertos</code>, <code>por_cerrar</code>, <code>cerrados</code>, <code>todos</code>), fecha (<code>filtroFechaTurno</code>), búsqueda (<code>busquedaTurno</code>), observación de cierre.</li>
+<li><strong>Proceso</strong>: Calcula estado efectivo (<code>programado</code>, <code>aceptado</code>, <code>terminado</code>, <code>vencido</code>/<code>Sin aceptar</code>, <code>cerrado</code>). <code>actualizarTurno</code> aplica bloqueo optimista (<code>.eq('estado', t.estado)</code>). <code>reabrirTurno</code> restaura <code>terminado</code>, <code>aceptado</code> o <code>programado</code> según marcas temporales previas.</li>
+<li><strong>Salidas</strong>: Actualización de estado, <code>fecha_cierre</code>, <code>cerrado_por</code> y <code>observacion_cierre</code> en tiempo real.</li>
+<li><strong>Tablas / RPCs</strong>: <code>turnos</code> (<code>SELECT</code>, <code>UPDATE</code>, Realtime).</li>
+<li><strong>Requerimientos</strong>: <code>RF-16</code>, <code>RNF-02</code>, <code>RNF-04</code>, <code>RNF-05</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-02.05</code> — Gestión de Puestos de Trabajo</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-02.05</code> — <em>Gestión de Puestos de Trabajo</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-02</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">AdminPanel.jsx</span>, <span class="file-ref">AdminPanel.jsx</span></li>
+<li><strong>Actor(es)</strong>: Administrador</li>
+<li><strong>Objetivo</strong>: Administrar el catálogo de puestos de vigilancia disponibles para la programación de turnos.</li>
+<li><strong>Entradas</strong>: Nombre obligatorio, descripción, conjunto asociado (<code>idconjunto</code>), estado (<code>activo</code>/<code>inactivo</code>), texto de búsqueda.</li>
+<li><strong>Proceso</strong>: CRUD vía modales <code>Swal.fire</code>. Al editar el nombre de un puesto, actualiza automáticamente el campo textual <code>puesto</code> en la tabla <code>turnos</code>. Antes de eliminar, consulta el conteo de turnos asociados para advertir al administrador.</li>
+<li><strong>Salidas</strong>: Catálogo de puestos actualizado y disponible para el módulo de programación de turnos.</li>
+<li><strong>Tablas / RPCs</strong>: <code>puestos</code> (<code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>), <code>turnos</code> (<code>SELECT count</code>, <code>UPDATE</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-09</code>, <code>RNF-02</code>, <code>RNF-10</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-02.06</code> — Gestión de Conjuntos Residenciales / Copropiedades</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-02.06</code> — <em>Gestión de Conjuntos Residenciales / Copropiedades</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-02</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">AdminPanel.jsx</span>, <span class="file-ref">AdminPanel.jsx</span></li>
+<li><strong>Actor(es)</strong>: Administrador</li>
+<li><strong>Objetivo</strong>: Registrar y mantener los conjuntos o sedes atendidas por el servicio de seguridad.</li>
+<li><strong>Entradas</strong>: Nombre obligatorio, NIT, ciudad, dirección, teléfono, estado (<code>activo</code>/<code>inactivo</code>), búsqueda multi-campo.</li>
+<li><strong>Proceso</strong>: CRUD con formularios emergentes y validación de nombre obligatorio. Al eliminar advierte que los puestos asociados quedarán sin conjunto asignado.</li>
+<li><strong>Salidas</strong>: Listado actualizado de conjuntos disponibles para asociar a puestos.</li>
+<li><strong>Tablas / RPCs</strong>: <code>conjuntos</code> (<code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-09</code>, <code>RNF-02</code>, <code>RNF-10</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-02.07</code> — Administración de Cupos de Parqueadero de Visitantes</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-02.07</code> — <em>Administración de Cupos de Parqueadero de Visitantes</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-02</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">AdminPanel.jsx</span>, <span class="file-ref">AdminPanel.jsx</span></li>
+<li><strong>Actor(es)</strong>: Administrador</li>
+<li><strong>Objetivo</strong>: Establecer el límite máximo de vehículos visitantes simultáneos y monitorear en vivo la ocupación vehicular del conjunto.</li>
+<li><strong>Entradas</strong>: Límite entero (<code>0</code> a <code>9999</code>) o acción <code>Quitar límite</code> (<code>null</code>).</li>
+<li><strong>Proceso</strong>: Realiza <code>upsert</code> sobre <code>parqueaderos_config</code> (<code>id = 1</code>). Cruza <code>accesos</code> activos (<code>fecha_salida IS NULL</code>) contra <code>vehiculos_fijos</code> activos para calcular <code>ocupados</code> (solo visitantes), <code>disponibles</code>, <code>dentroFijos</code> y bandera <code>lleno</code>.</li>
+<li><strong>Salidas</strong>: Alerta visual si está lleno, estadísticas de cupo y tabla en vivo de vehículos dentro.</li>
+<li><strong>Tablas / RPCs</strong>: <code>parqueaderos_config</code> (<code>SELECT</code>, <code>UPSERT</code>), <code>accesos</code> (<code>SELECT</code>, Realtime), <code>vehiculos_fijos</code> (<code>SELECT</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-11</code>, <code>RNF-05</code>, <code>RNF-10</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-02.08</code> — Gestión de Vehículos Fijos / Residentes</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-02.08</code> — <em>Gestión de Vehículos Fijos / Residentes</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-02</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">AdminPanel.jsx</span>, <span class="file-ref">AdminPanel.jsx</span></li>
+<li><strong>Actor(es)</strong>: Administrador</li>
+<li><strong>Objetivo</strong>: Administrar la lista blanca de vehículos de residentes o personal que no consumen cupo de visitantes y autocompletan datos en portería.</li>
+<li><strong>Entradas</strong>: Placa (normalizada 5–7 caracteres alfanuméricos), propietario obligatorio, destino, parqueadero asignado, estado (<code>activo</code>/<code>inactivo</code>), búsqueda.</li>
+<li><strong>Proceso</strong>: Valida longitud de placa normalizada y unicidad en memoria + BD (<code>23505</code>). Cruza con <code>placasDentro</code> para indicar en tiempo real si el vehículo se encuentra <code>Dentro</code> o <code>Fuera</code>.</li>
+<li><strong>Salidas</strong>: Catálogo de vehículos fijos sincronizado con el control de accesos.</li>
+<li><strong>Tablas / RPCs</strong>: <code>vehiculos_fijos</code> (<code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>), <code>accesos</code> (<code>SELECT</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-12</code>, <code>RNF-02</code>, <code>RNF-10</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-02.09</code> — Gestión de Información Laboral del Personal</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-02.09</code> — <em>Gestión de Información Laboral del Personal</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-02</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">AdminPanel.jsx</span>, <span class="file-ref">AdminPanel.jsx</span></li>
+<li><strong>Actor(es)</strong>: Administrador</li>
+<li><strong>Objetivo</strong>: Mantener la ficha laboral básica de los trabajadores registrados en <code>personal</code>.</li>
+<li><strong>Entradas</strong>: Nombre completo, documento de identidad, cargo, teléfono, dirección (<code>fecha_ingreso</code> autogenerada).</li>
+<li><strong>Proceso</strong>: Creación mediante formulario modal <code>Swal.fire</code> y eliminación con confirmación previa.</li>
+<li><strong>Salidas</strong>: Tabla de personal laboral actualizada.</li>
+<li><strong>Tablas / RPCs</strong>: <code>personal</code> (<code>SELECT</code>, <code>INSERT</code>, <code>DELETE</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-10</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-02.10</code> — Canal de Mensajería Interna Administrador ↔ Supervisor</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-02.10</code> — <em>Canal de Mensajería Interna Administrador ↔ Supervisor</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-02</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">AdminChat.jsx</span></li>
+<li><strong>Actor(es)</strong>: Administrador</li>
+<li><strong>Objetivo</strong>: Proveer comunicación directa en tiempo real entre Administrador y Supervisor.</li>
+<li><strong>Entradas</strong>: Texto del mensaje, acción de editar o eliminar mensaje propio.</li>
+<li><strong>Proceso</strong>: Filtra <code>mensajes_internos</code> donde <code>(remitente, destinatario)</code> corresponda a <code>Supervisor ↔ Administrador</code>. Inserta con <code>remitente: 'Administrador'</code>, <code>destinatario: 'Supervisor'</code>. Se suscribe a <code>postgres_changes</code> y hace scroll automático al final (<code>finRef</code>).</li>
+<li><strong>Salidas</strong>: Historial de chat en vivo con edición y borrado de mensajes propios.</li>
+<li><strong>Tablas / RPCs</strong>: <code>mensajes_internos</code> (<code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>, Realtime).</li>
+<li><strong>Requerimientos</strong>: <code>RF-25</code>, <code>RNF-05</code>.</li>
+</ul>
+</div>
+<hr>
+<h3 class="mod-parent-title">MÓDULO PADRE <code>MOD-03</code>: Supervisión Operativa</h3>
+<table><thead><tr><th>Campo</th><th>Especificación</th></tr></thead><tbody><tr><td><strong>Código</strong></td><td><code>MOD-03</code></td></tr><tr><td><strong>Nombre</strong></td><td>Supervisión Operativa</td></tr><tr><td><strong>Archivos fuente</strong></td><td><span class="file-ref">SupervisorPanel.jsx</span>, <span class="file-ref">ModalProgramarTurno.jsx</span>, <span class="file-ref">SupervisorAdvertencias.jsx</span>, <span class="file-ref">SupervisorActivos.jsx</span>, <span class="file-ref">SupervisorObjetosPerdidos.jsx</span>, <span class="file-ref">SupervisorPedidos.jsx</span>, <span class="file-ref">SupervisorVehiculos.jsx</span></td></tr><tr><td><strong>Actores</strong></td><td>Supervisor (<code>rol === 'supervisor'</code>)</td></tr><tr><td><strong>Descripción</strong></td><td>Centro de mando táctico para monitorear rondas y asistencias, gestionar novedades, programar turnos, aplicar advertencias disciplinarias, controlar activos/dotación, supervisar portería (objetos, pedidos, vehículos) y chatear con administración.</td></tr><tr><td><strong>Submódulos derivados</strong></td><td><code>MOD-03.01</code> a <code>MOD-03.10</code></td></tr><tr><td><strong>RF / RNF asociados</strong></td><td><code>RF-13</code>, <code>RF-14</code>, <code>RF-17</code>, <code>RF-18</code>, <code>RF-20</code> a <code>RF-25</code> / <code>RNF-04</code> a <code>RNF-08</code></td></tr></tbody></table>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-03.01</code> — Resumen Operativo e Indicadores de Cumplimiento</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-03.01</code> — <em>Resumen Operativo e Indicadores de Cumplimiento</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-03</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">SupervisorPanel.jsx</span>, <span class="file-ref">SupervisorPanel.jsx</span></li>
+<li><strong>Actor(es)</strong>: Supervisor</li>
+<li><strong>Objetivo</strong>: Mostrar métricas consolidadas del desempeño operativo diario.</li>
+<li><strong>Entradas</strong>: Registros de <code>ronda</code>, <code>asistencias</code> y <code>novedades</code>.</li>
+<li><strong>Proceso</strong>: Calcula mediante <code>useMemo</code>: <code>rondasRealizadas</code> (<code>completada</code>/<code>realizada</code>), <code>rondasPendientes</code> (<code>pendiente</code>/<code>asignada</code>), <code>llegadasTarde</code> (<code>tarde</code>), <code>ausencias</code> (<code>ausente</code>) y <code>totalNovedades</code>. <em>(Nota: consulta la tabla <code>ronda</code>, distinta a <code>rondas</code> de <code>MOD-04.04</code>).</em></li>
+<li><strong>Salidas</strong>: 5 tarjetas <code>StatCard</code> con los indicadores operativos.</li>
+<li><strong>Tablas / RPCs</strong>: <code>ronda</code>, <code>asistencias</code>, <code>novedades</code>.</li>
+<li><strong>Requerimientos</strong>: <code>RF-17</code>, <code>RNF-08</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-03.02</code> — Gestión, Seguimiento y Filtrado de Novedades</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-03.02</code> — <em>Gestión, Seguimiento y Filtrado de Novedades</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-03</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">SupervisorPanel.jsx</span>, <span class="file-ref">SupervisorPanel.jsx</span></li>
+<li><strong>Actor(es)</strong>: Supervisor</li>
+<li><strong>Objetivo</strong>: Consultar en tiempo real las novedades reportadas, cambiar su estado de atención y depurar registros.</li>
+<li><strong>Entradas</strong>: Filtros por vigilante, fecha y estado (<code>Pendiente</code>, <code>En proceso</code>, <code>Resuelta</code>); selector de estado en fila; botón eliminar.</li>
+<li><strong>Proceso</strong>: Renderiza <code>DataTable</code> paginada y ordenable. Resuelve dinámicamente la llave primaria (<code>id</code>, <code>idnovedades</code> o <code>idnovedad</code> vía <code>pkDe()</code>). Sincroniza novedades nuevas mediante Realtime (<code>postgres_changes</code>).</li>
+<li><strong>Salidas</strong>: Tabla interactiva actualizada y persistencia de estado/eliminación en Supabase.</li>
+<li><strong>Tablas / RPCs</strong>: <code>novedades</code> (<code>SELECT</code>, <code>UPDATE</code>, <code>DELETE</code>, Realtime).</li>
+<li><strong>Requerimientos</strong>: <code>RF-18</code>, <code>RNF-05</code>, <code>RNF-08</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-03.03</code> — Registro Directo de Novedades por Supervisor</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-03.03</code> — <em>Registro Directo de Novedades por Supervisor</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-03</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">SupervisorPanel.jsx</span>, <span class="file-ref">SupervisorPanel.jsx</span></li>
+<li><strong>Actor(es)</strong>: Supervisor</li>
+<li><strong>Objetivo</strong>: Permitir al supervisor crear eventos operativos directamente en el historial de novedades.</li>
+<li><strong>Entradas</strong>: Tipo de novedad, prioridad (<code>Baja</code>, <code>Media</code>, <code>Alta</code>), vigilante/asignado (por defecto <code>'Supervisor Directo'</code>), descripción.</li>
+<li><strong>Proceso</strong>: Valida campos obligatorios, genera fecha/hora local e inserta en <code>novedades</code> con estado <code>'Pendiente'</code> pre-poblando tanto <code>titulo</code> como <code>tipo_novedad</code>.</li>
+<li><strong>Salidas</strong>: Novedad agregada al inicio de la lista local y almacenada en Supabase.</li>
+<li><strong>Tablas / RPCs</strong>: <code>novedades</code> (<code>INSERT</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-18</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-03.04</code> — Programación y Asignación de Turnos</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-03.04</code> — <em>Programación y Asignación de Turnos</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-03</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">SupervisorPanel.jsx</span>, <span class="file-ref">SupervisorPanel.jsx</span>, <span class="file-ref">ModalProgramarTurno.jsx</span></li>
+<li><strong>Actor(es)</strong>: Supervisor</li>
+<li><strong>Objetivo</strong>: Asignar turnos laborales específicos a vigilantes aprobados sobre puestos activos y gestionar los turnos aún no iniciados.</li>
+<li><strong>Entradas</strong>: Búsqueda/selección de vigilante aprobado, fecha, <code>hora_inicio</code>, <code>hora_fin</code>, puesto (activos de BD o lista de respaldo <code>PUESTOS</code>), instrucciones opcionales.</li>
+<li><strong>Proceso</strong>: <code>ModalProgramarTurno</code> (renderizado con <code>createPortal</code> en <code>document.body</code>) filtra vigilantes aprobados (<code>estado_registro = 'aprobado'</code>, excluyendo roles 1 y 2) por prefijo de palabra normalizado sin tildes, e inserta en <code>turnos</code>. <code>SupervisorPanel</code> lista turnos en <code>DataTable</code> y solo permite eliminar los que están en estado <code>'programado'</code>.</li>
+<li><strong>Salidas</strong>: Turno asignado al vigilante (notificado en vivo en <code>LibroRondas</code>) o eliminado si seguía programado.</li>
+<li><strong>Tablas / RPCs</strong>: <code>turnos</code> (<code>SELECT</code>, <code>INSERT</code>, <code>DELETE</code>), <code>usuarios</code> (<code>SELECT</code>), <code>puestos</code> (<code>SELECT</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-13</code>, <code>RF-14</code>, <code>RNF-05</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-03.05</code> — Gestión de Advertencias Disciplinarias</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-03.05</code> — <em>Gestión de Advertencias Disciplinarias</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-03</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">SupervisorAdvertencias.jsx</span></li>
+<li><strong>Actor(es)</strong>: Supervisor</li>
+<li><strong>Objetivo</strong>: Documentar llamados de atención y faltas disciplinarias por vigilante con clasificación de gravedad.</li>
+<li><strong>Entradas</strong>: Vigilante destino, motivo, gravedad (<code>Leve</code>, <code>Moderado</code>, <code>Grave</code>), descripción; filtros por vigilante y gravedad.</li>
+<li><strong>Proceso</strong>: Solicita confirmación vía <code>Swal.fire</code> antes de insertar en <code>advertencias</code> con fecha local y nombre del supervisor. Calcula contadores resumidos por nivel (<code>Leves</code>, <code>Moderadas</code>, <code>Graves</code>) sobre el vigilante filtrado y permite eliminar advertencias.</li>
+<li><strong>Salidas</strong>: Registro disciplinario persistido y tabla filtrable con métricas de severidad.</li>
+<li><strong>Tablas / RPCs</strong>: <code>advertencias</code> (<code>SELECT</code>, <code>INSERT</code>, <code>DELETE</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-24</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-03.06</code> — Gestión de Activos y Dotación de Equipos</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-03.06</code> — <em>Gestión de Activos y Dotación de Equipos</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-03</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">SupervisorActivos.jsx</span></li>
+<li><strong>Actor(es)</strong>: Supervisor</li>
+<li><strong>Objetivo</strong>: Inventariar equipos de trabajo (<code>Radio de comunicación</code>, <code>Linterna</code>, <code>Uniforme</code>, <code>Bastón de seguridad</code>, <code>Chaleco reflectivo</code>, <code>Llaves</code>, <code>Dispositivo móvil</code>), controlar su estado y asignarlos a vigilantes o bodega.</li>
+<li><strong>Entradas</strong>: Tipo de equipo, código opcional, estado (<code>Nuevo</code>, <code>Bueno</code>, <code>Regular</code>, <code>Dañado</code>), vigilante asignado o bodega; filtros por asignación y texto.</li>
+<li><strong>Proceso</strong>: Permite alta de equipo, cambio en línea de <code>estado</code>, reasignación en línea entre vigilantes o bodega (actualizando <code>responsable</code>, <code>fecha_entrega</code> y <code>asignado_por</code>), y eliminación del inventario. Calcula badges de total, asignados y dañados.</li>
+<li><strong>Salidas</strong>: Inventario actualizado y visible para el vigilante en <code>MisEquipos</code>.</li>
+<li><strong>Tablas / RPCs</strong>: <code>equipos</code> (<code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-23</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-03.07</code> — Supervisión de Objetos Perdidos</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-03.07</code> — <em>Supervisión de Objetos Perdidos</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-03</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">SupervisorObjetosPerdidos.jsx</span></li>
+<li><strong>Actor(es)</strong>: Supervisor</li>
+<li><strong>Objetivo</strong>: Auditar en tiempo real los objetos en custodia y entregados registrados por los vigilantes.</li>
+<li><strong>Entradas</strong>: Filtros por vigilante, estado (<code>en_custodia</code>, <code>entregado</code>), fecha y búsqueda textual (<code>artículo</code>, <code>ubicación</code>, <code>entregado_a</code>).</li>
+<li><strong>Proceso</strong>: Suscrito a Realtime (<code>objetos_perdidos</code>) + polling cada <code>15s</code>. Resuelve el nombre del vigilante cruzando <code>idusuario</code> con la lista de vigilantes. Permite eliminar registros erróneos previa confirmación.</li>
+<li><strong>Salidas</strong>: Vista consolidada con badges de total, en custodia y entregados.</li>
+<li><strong>Tablas / RPCs</strong>: <code>objetos_perdidos</code> (<code>SELECT</code>, <code>DELETE</code>, Realtime).</li>
+<li><strong>Requerimientos</strong>: <code>RF-21</code>, <code>RNF-05</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-03.08</code> — Supervisión de Pedidos y Deliveries</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-03.08</code> — <em>Supervisión de Pedidos y Deliveries</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-03</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">SupervisorPedidos.jsx</span></li>
+<li><strong>Actor(es)</strong>: Supervisor</li>
+<li><strong>Objetivo</strong>: Monitorear en tiempo real los domicilios y encomiendas recibidos o entregados en portería.</li>
+<li><strong>Entradas</strong>: Filtros por vigilante, estado (<code>recibido</code>, <code>entregado</code>), fecha y búsqueda (<code>nombre_pedido</code>, <code>destinatario</code>, <code>descripcion</code>).</li>
+<li><strong>Proceso</strong>: Suscrito a Realtime (<code>pedidos</code>) + polling cada <code>15s</code>. Muestra contadores de total, en portería y entregados, y permite eliminar registros confirmando previamente.</li>
+<li><strong>Salidas</strong>: Tabla supervisada de pedidos de todos los vigilantes.</li>
+<li><strong>Tablas / RPCs</strong>: <code>pedidos</code> (<code>SELECT</code>, <code>DELETE</code>, Realtime).</li>
+<li><strong>Requerimientos</strong>: <code>RF-22</code>, <code>RNF-05</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-03.09</code> — Control y Monitoreo de Vehículos de Visitantes por Supervisor</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-03.09</code> — <em>Control y Monitoreo de Vehículos de Visitantes por Supervisor</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-03</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">SupervisorVehiculos.jsx</span></li>
+<li><strong>Actor(es)</strong>: Supervisor</li>
+<li><strong>Objetivo</strong>: Permitir al supervisor registrar ingresos y salidas vehiculares compartiendo la misma lógica de parqueaderos y vehículos fijos que portería.</li>
+<li><strong>Entradas</strong>: Placa, nombre del visitante, destino/apto; filtros (<code>Solo los que están dentro</code> / <code>Todos</code>) y búsqueda.</li>
+<li><strong>Proceso</strong>: Si la placa coincide con <code>vehiculos_fijos</code> activos, autocompleta propietario y destino y no consume cupo. Antes de insertar, reconsulta <code>accesos</code> activos para evitar placas duplicadas dentro o superar <code>cupo_visitantes</code>. Permite registrar salida atómica (<code>.is('fecha_salida', null)</code>). Carga hasta 300 registros recientes y sincroniza por Realtime + polling <code>15s</code>.</li>
+<li><strong>Salidas</strong>: Banner de ocupación de parqueaderos, ingreso registrado o salida marcada.</li>
+<li><strong>Tablas / RPCs</strong>: <code>accesos</code> (<code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, Realtime), <code>vehiculos_fijos</code> (<code>SELECT</code>), <code>parqueaderos_config</code> (<code>SELECT</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-20</code>, <code>RNF-04</code>, <code>RNF-05</code>, <code>RNF-08</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-03.10</code> — Canal de Mensajería Interna Supervisor ↔ Administrador</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-03.10</code> — <em>Canal de Mensajería Interna Supervisor ↔ Administrador</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-03</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">SupervisorPanel.jsx</span>, <span class="file-ref">SupervisorPanel.jsx</span></li>
+<li><strong>Actor(es)</strong>: Supervisor</li>
+<li><strong>Objetivo</strong>: Permitir comunicación operativa directa desde el panel del supervisor hacia el administrador.</li>
+<li><strong>Entradas</strong>: Texto de mensaje, acciones de editar y eliminar sobre mensajes propios.</li>
+<li><strong>Proceso</strong>: Filtra <code>mensajes_internos</code> entre <code>Supervisor</code> y <code>Administrador</code>, inserta con <code>remitente: 'Supervisor'</code>, <code>destinatario: 'Administrador'</code>, y actualiza en vivo mediante el canal <code>supervisor-realtime</code>.</li>
+<li><strong>Salidas</strong>: Hilo de conversación sincronizado en tiempo real.</li>
+<li><strong>Tablas / RPCs</strong>: <code>mensajes_internos</code> (<code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>, Realtime).</li>
+<li><strong>Requerimientos</strong>: <code>RF-25</code>, <code>RNF-05</code>.</li>
+</ul>
+</div>
+<hr>
+<h3 class="mod-parent-title">MÓDULO PADRE <code>MOD-04</code>: Operación de Vigilancia en Puesto</h3>
+<table><thead><tr><th>Campo</th><th>Especificación</th></tr></thead><tbody><tr><td><strong>Código</strong></td><td><code>MOD-04</code></td></tr><tr><td><strong>Nombre</strong></td><td>Operación de Vigilancia en Puesto</td></tr><tr><td><strong>Archivos fuente</strong></td><td><span class="file-ref">LibroRondas.jsx</span>, <span class="file-ref">ControlAccesos.jsx</span>, <span class="file-ref">RegistroNovedades.jsx</span>, <span class="file-ref">RegistroRecorrido.jsx</span>, <span class="file-ref">ObjetosPerdidos.jsx</span>, <span class="file-ref">ControlPedidos.jsx</span>, <span class="file-ref">MisEquipos.jsx</span></td></tr><tr><td><strong>Actores</strong></td><td>Vigilante (<code>rol === 'vigilante'</code>)</td></tr><tr><td><strong>Descripción</strong></td><td>Conjunto de herramientas operativas diarias en portería y recorridos para el personal de vigilancia en turno.</td></tr><tr><td><strong>Submódulos derivados</strong></td><td><code>MOD-04.01</code> a <code>MOD-04.07</code></td></tr><tr><td><strong>RF / RNF asociados</strong></td><td><code>RF-15</code>, <code>RF-18</code> a <code>RF-23</code> / <code>RNF-04</code>, <code>RNF-05</code>, <code>RNF-06</code></td></tr></tbody></table>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-04.01</code> — Libro de Rondas Digital y Ciclo de Turnos Asignados</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-04.01</code> — <em>Libro de Rondas Digital y Ciclo de Turnos Asignados</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-04</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">LibroRondas.jsx</span></li>
+<li><strong>Actor(es)</strong>: Vigilante</li>
+<li><strong>Objetivo</strong>: Permitir al vigilante visualizar sus turnos programados, aceptarlos al iniciar servicio y terminarlos con nota de entrega.</li>
+<li><strong>Entradas</strong>: Acción <code>Aceptar turno</code> o <code>Terminar turno</code> (con <code>nota_terminado</code> opcional).</li>
+<li><strong>Proceso</strong>: Consulta <code>turnos</code> del <code>idusuario</code> con <code>fecha &gt;= hoy</code> o <code>estado = 'aceptado'</code>. Impide aceptar turnos futuros (<code>esFuturo</code>). Ejecuta actualizaciones condicionales (<code>.eq('estado', t.estado || 'programado')</code>) para evitar pisar cierres administrativos. Recibe alertas toast en tiempo real cuando el supervisor asigna un nuevo turno (<code>INSERT</code>).</li>
+<li><strong>Salidas</strong>: Tarjetas de turno actualizadas con horas locales de aceptación y terminación.</li>
+<li><strong>Tablas / RPCs</strong>: <code>turnos</code> (<code>SELECT</code>, <code>UPDATE</code>, Realtime + polling <code>15s</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-15</code>, <code>RNF-04</code>, <code>RNF-05</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-04.02</code> — Control de Accesos Peatonales y Vehiculares en Portería</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-04.02</code> — <em>Control de Accesos Peatonales y Vehiculares en Portería</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-04</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">ControlAccesos.jsx</span></li>
+<li><strong>Actor(es)</strong>: Vigilante</li>
+<li><strong>Objetivo</strong>: Registrar ingresos peatonales y vehiculares, controlar salidas (incluso de vehículos ingresados por otros turnos) y respetar límites de parqueadero.</li>
+<li><strong>Entradas</strong>: Nombre del visitante, destino/apto, placa (opcional), acciones de <code>Editar</code> (registros propios) y <code>Salida</code> (cualquier vehículo dentro).</li>
+<li><strong>Proceso</strong>: Combina los accesos propios del vigilante con todos los vehículos actualmente dentro (<code>fecha_salida IS NULL</code>). Autocompleta propietario y destino si la placa pertenece a <code>vehiculos_fijos</code> activos. Revalida en BD antes de guardar para evitar doble entrada de placa y exceso de <code>cupo_visitantes</code>.</li>
+<li><strong>Salidas</strong>: Registro de acceso peatonal/vehicular, alerta de cupo de visitantes y marca de salida sincronizada en vivo.</li>
+<li><strong>Tablas / RPCs</strong>: <code>accesos</code> (<code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, Realtime + polling <code>15s</code>), <code>vehiculos_fijos</code> (<code>SELECT</code>), <code>parqueaderos_config</code> (<code>SELECT</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-20</code>, <code>RNF-04</code>, <code>RNF-05</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-04.03</code> — Registro y Edición de Novedades Operativas</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-04.03</code> — <em>Registro y Edición de Novedades Operativas</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-04</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">RegistroNovedades.jsx</span></li>
+<li><strong>Actor(es)</strong>: Vigilante</li>
+<li><strong>Objetivo</strong>: Reportar incidentes, anomalías o novedades del turno y permitir su corrección mientras existan.</li>
+<li><strong>Entradas</strong>: Título, prioridad (<code>baja</code>, <code>media</code>, <code>alta</code>), descripción, selección de fila para editar.</li>
+<li><strong>Proceso</strong>: Inserta en <code>novedades</code> con <code>estado: 'Pendiente'</code>, <code>vigilante</code>, fecha/hora local e <code>idusuario</code>. Permite editar únicamente registros pertenecientes al <code>idusuario</code> autenticado. Se renderiza en conjunto con <code>MOD-04.04</code> en la vista <code>novedades</code>.</li>
+<li><strong>Salidas</strong>: Listado de novedades del vigilante y notificación inmediata al panel del supervisor.</li>
+<li><strong>Tablas / RPCs</strong>: <code>novedades</code> (<code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-18</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-04.04</code> — Registro de Recorridos y Sectores Vigilados</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-04.04</code> — <em>Registro de Recorridos y Sectores Vigilados</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-04</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">RegistroRecorrido.jsx</span></li>
+<li><strong>Actor(es)</strong>: Vigilante</li>
+<li><strong>Objetivo</strong>: Llevar la bitácora detallada de sectores patrullados y observaciones por recorrido.</li>
+<li><strong>Entradas</strong>: Sector o área recorrida (obligatorio), observaciones/novedades (opcional), acción de editar.</li>
+<li><strong>Proceso</strong>: Inserta y actualiza en la tabla <code>rondas</code> filtrando por <code>idusuario</code>, mostrando historial con fecha/hora, avatar del vigilante, sector y observaciones.</li>
+<li><strong>Salidas</strong>: Historial tabular de recorridos realizados por el vigilante.</li>
+<li><strong>Tablas / RPCs</strong>: <code>rondas</code> (<code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-19</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-04.05</code> — Registro y Custodia de Objetos Perdidos</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-04.05</code> — <em>Registro y Custodia de Objetos Perdidos</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-04</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">ObjetosPerdidos.jsx</span></li>
+<li><strong>Actor(es)</strong>: Vigilante</li>
+<li><strong>Objetivo</strong>: Inventariar pertenencias halladas en el conjunto y registrar su entrega al propietario.</li>
+<li><strong>Entradas</strong>: Artículo/objeto (obligatorio), lugar del hallazgo, estado (<code>en_custodia</code> / <code>entregado</code>), nombre de quien recibe (<code>entregado_a</code>).</li>
+<li><strong>Proceso</strong>: Inserta y actualiza en <code>objetos_perdidos</code> filtrado por <code>idusuario</code>. Se mantiene sincronizado mediante Realtime + polling <code>15s</code> ante cambios o eliminaciones realizadas por el supervisor.</li>
+<li><strong>Salidas</strong>: Tabla de objetos registrados con badges de estado.</li>
+<li><strong>Tablas / RPCs</strong>: <code>objetos_perdidos</code> (<code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, Realtime + polling <code>15s</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-21</code>, <code>RNF-05</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-04.06</code> — Control de Recepción y Entrega de Pedidos / Deliveries</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-04.06</code> — <em>Control de Recepción y Entrega de Pedidos / Deliveries</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-04</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">ControlPedidos.jsx</span></li>
+<li><strong>Actor(es)</strong>: Vigilante</li>
+<li><strong>Objetivo</strong>: Registrar domicilios y encomiendas recibidas en portería y actualizar su entrega al residente.</li>
+<li><strong>Entradas</strong>: Nombre del pedido/empresa, destinatario (residente y apto), estado (<code>recibido</code> / <code>entregado</code>), descripción opcional.</li>
+<li><strong>Proceso</strong>: Inserta y edita registros propios en <code>pedidos</code>. Escucha cambios por Realtime + polling <code>15s</code> para reflejar eliminaciones hechas desde supervisión.</li>
+<li><strong>Salidas</strong>: Historial ordenado por <code>fecha_recepcion</code> descendente con acciones de edición.</li>
+<li><strong>Tablas / RPCs</strong>: <code>pedidos</code> (<code>SELECT</code>, <code>INSERT</code>, <code>UPDATE</code>, Realtime + polling <code>15s</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-22</code>, <code>RNF-05</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-04.07</code> — Consulta de Equipos y Dotación Asignada</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-04.07</code> — <em>Consulta de Equipos y Dotación Asignada</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-04</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">MisEquipos.jsx</span></li>
+<li><strong>Actor(es)</strong>: Vigilante</li>
+<li><strong>Objetivo</strong>: Consultar en modo solo lectura los equipos y herramientas asignados por el supervisor al vigilante durante su servicio.</li>
+<li><strong>Entradas</strong>: <code>usuario.idusuario</code>, botón manual <code>Actualizar</code> o refresco automático cada <code>15s</code>.</li>
+<li><strong>Proceso</strong>: Consulta <code>equipos</code> filtrando por <code>idusuario</code> y ordenando alfabéticamente por nombre de equipo, mostrando código, estado físico con badge de color, fecha de entrega y supervisor asignador.</li>
+<li><strong>Salidas</strong>: Tabla informativa de dotación bajo responsabilidad del vigilante.</li>
+<li><strong>Tablas / RPCs</strong>: <code>equipos</code> (<code>SELECT</code>).</li>
+<li><strong>Requerimientos</strong>: <code>RF-23</code>, <code>RNF-05</code>.</li>
+</ul>
+</div>
+<hr>
+<h3 class="mod-parent-title">MÓDULO PADRE <code>MOD-05</code>: Infraestructura Transversal, Datos y Legado</h3>
+<table><thead><tr><th>Campo</th><th>Especificación</th></tr></thead><tbody><tr><td><strong>Código</strong></td><td><code>MOD-05</code></td></tr><tr><td><strong>Nombre</strong></td><td>Infraestructura Transversal, Datos y Legado</td></tr><tr><td><strong>Archivos fuente</strong></td><td><span class="file-ref">client.js</span>, <span class="file-ref">roles-theme.css</span>, <span class="file-ref">App.css</span>, <span class="file-ref">SupervisorPanel.css</span>, <span class="file-ref">VigilantePanel.css</span>, <span class="file-ref">index.js</span>, <span class="file-ref">Login.jsx</span>, <span class="file-ref">VigilantePanel.jsx</span></td></tr><tr><td><strong>Actores</strong></td><td>Sistema / Equipo de desarrollo</td></tr><tr><td><strong>Descripción</strong></td><td>Agrupa las capacidades transversales de conectividad a Supabase, sincronización reactiva, sistema visual por rol y artefactos heredados de versiones anteriores.</td></tr><tr><td><strong>Submódulos derivados</strong></td><td><code>MOD-05.01</code> a <code>MOD-05.04</code></td></tr><tr><td><strong>RF / RNF asociados</strong></td><td><code>RNF-05</code> a <code>RNF-10</code></td></tr></tbody></table>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-05.01</code> — Cliente de Conexión Supabase y Configuración de Entorno</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-05.01</code> — <em>Cliente de Conexión Supabase y Configuración de Entorno</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-05</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">src/supabase/client.js</span>, <span class="file-ref">.env</span></li>
+<li><strong>Actor(es)</strong>: Sistema</li>
+<li><strong>Objetivo</strong>: Instanciar y exportar el cliente singleton <code>supabase</code> para toda la aplicación.</li>
+<li><strong>Entradas</strong>: Variables Vite <code>VITE_SUPABASE_URL</code> y <code>VITE_SUPABASE_PUBLISHABLE_KEY</code>.</li>
+<li><strong>Proceso</strong>: Valida existencia de variables (logueando error en consola si faltan) y ejecuta <code>createClient(supabaseUrl, supabaseKey)</code>.</li>
+<li><strong>Salidas</strong>: Instancia compartida <code>supabase</code>.</li>
+<li><strong>Requerimientos</strong>: <code>RNF-09</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-05.02</code> — Motor de Sincronización en Tiempo Real (Realtime + Polling Fallback)</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-05.02</code> — <em>Motor de Sincronización en Tiempo Real (Realtime + Polling Fallback)</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-05</code></li>
+<li><strong>Archivo(s)</strong>: Distribuido en <code>AdminPanel.jsx</code>, <code>AdminChat.jsx</code>, <code>ValidacionRegistros.jsx</code>, <code>SupervisorPanel.jsx</code>, <code>SupervisorObjetosPerdidos.jsx</code>, <code>SupervisorPedidos.jsx</code>, <code>SupervisorVehiculos.jsx</code>, <code>LibroRondas.jsx</code>, <code>ControlAccesos.jsx</code>, <code>ObjetosPerdidos.jsx</code>, <code>ControlPedidos.jsx</code>, <code>MisEquipos.jsx</code></li>
+<li><strong>Actor(es)</strong>: Sistema</li>
+<li><strong>Objetivo</strong>: Mantener sincronizadas las vistas entre roles sin recargar la página.</li>
+<li><strong>Proceso</strong>: Suscribe canales <code>supabase.channel(...)</code> a eventos <code>postgres_changes</code> (<code>*</code>) sin filtros restrictivos cuando se requiere capturar <code>DELETE</code>, limpiando el canal en el cleanup de <code>useEffect</code> y combinando <code>setInterval(..., 15000)</code> en módulos críticos.</li>
+<li><strong>Salidas</strong>: Estado de interfaz actualizado automáticamente ante cambios externos.</li>
+<li><strong>Requerimientos</strong>: <code>RNF-05</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-05.03</code> — Sistema de Temas Visuales y Diseño Responsivo por Rol</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-05.03</code> — <em>Sistema de Temas Visuales y Diseño Responsivo por Rol</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-05</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">roles-theme.css</span>, <span class="file-ref">App.css</span>, <span class="file-ref">SupervisorPanel.css</span>, <span class="file-ref">VigilantePanel.css</span></li>
+<li><strong>Actor(es)</strong>: Sistema / Todos los roles</li>
+<li><strong>Objetivo</strong>: Diferenciar visualmente los entornos de <code>vigilante</code> (verde azulado), <code>supervisor</code> (índigo grisáceo) y <code>admin</code> (vino/ciruela) mediante variables CSS y adaptar la maquetación en pantallas pequeñas.</li>
+<li><strong>Proceso</strong>: Define <code>--acc</code>, <code>--acc-rgb</code>, <code>--acc-btn</code>, <code>--bg-0..2</code>, <code>--r-card</code>, <code>--r-nav</code>, overrides de Bootstrap/DataTable/SweetAlert2 en modo oscuro, y media queries responsivas (<code>991px</code> y <code>575px</code>, actualmente acotadas a <code>body[data-role="admin"]</code>).</li>
+<li><strong>Salidas</strong>: Experiencia visual coherente por perfil operativo.</li>
+<li><strong>Requerimientos</strong>: <code>RNF-06</code>, <code>RNF-07</code>.</li>
+</ul>
+</div>
+<div class="ficha-card"><h4 class="ficha-title">Ficha <code>MOD-05.04</code> — Módulos Legados / Desconectados (Deuda Técnica)</h4>
+<ul class="ficha-list">
+<li><strong>Código / Nombre</strong>: <code>MOD-05.04</code> — <em>Módulos Legados / Desconectados (Deuda Técnica)</em></li>
+<li><strong>Módulo Padre</strong>: <code>MOD-05</code></li>
+<li><strong>Archivo(s)</strong>: <span class="file-ref">index.js</span>, <span class="file-ref">Login.jsx</span>, <span class="file-ref">VigilantePanel.jsx</span></li>
+<li><strong>Actor(es)</strong>: Equipo de desarrollo / Mantenimiento</li>
+<li><strong>Objetivo</strong>: Documentar componentes históricos no enlazados en <code>App.jsx</code> para su limpieza o eventual integración controlada.</li>
+<li><strong>Detalle por artefacto</strong>:<br>1. <code>index.js</code>: Antigua lógica DOM con <code>localStorage</code> (<code>usuarios_sistema</code>) y contraseñas en texto plano.<br>2. <code>Login.jsx</code>: Componente React antiguo con ruta de importación rota (<code>../supabaseClient</code>).<br>3. <code>VigilantePanel.jsx</code>: Versión anterior del panel de vigilante; contiene la única implementación existente de un chat <code>Vigilante ↔ Supervisor</code>, la cual hoy no está accesible desde el menú de <code>App.jsx</code> ni de <code>SupervisorPanel.jsx</code>.</li>
+<li><strong>Requerimientos</strong>: Hallazgo de mantenimiento arquitectónico.</li>
+</ul>
+</div>
+</body>
+</html>
