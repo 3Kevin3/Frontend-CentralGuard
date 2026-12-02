@@ -1,25 +1,30 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { supabase } from '../../supabase/client'
+import {
+  parqueaderosApi,
+  personasApi,
+  registrosAccesoApi,
+  turnosApi,
+  vehiculosApi
+} from '../../services/centralguardApi'
 import Swal from 'sweetalert2'
 
 const normalizarPlaca = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
-const nombreDe = (v) => `${v.nombre || ''} ${v.apellido || ''}`.trim() || v.usuario
 const hora = (f) => f ? new Date(f).toLocaleString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'
 const toast = (title) => Swal.fire({ toast: true, position: 'top-end', icon: 'success', title, timer: 2000, showConfirmButton: false })
 
-// El supervisor registra el ingreso y la salida de vehículos de visitantes.
-// Usa la misma tabla `accesos` que el vigilante, así que el vehículo aparece en su control de accesos
-// y cuenta para el límite de parqueaderos de visitantes.
-export default function SupervisorVehiculos({ usuario, vigilantes = [] }) {
-  const idUsuario = usuario?.idusuario
+export default function SupervisorVehiculos() {
   const [accesos, setAccesos] = useState([])
   const [fijos, setFijos] = useState([])
+  const [turnos, setTurnos] = useState([])
+  const [turnoId, setTurnoId] = useState('')
   const [cupo, setCupo] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState('')
 
   const [nombre, setNombre] = useState('')
+  const [apellido, setApellido] = useState('')
+  const [documento, setDocumento] = useState('')
   const [destino, setDestino] = useState('')
   const [placa, setPlaca] = useState('')
 
@@ -27,110 +32,145 @@ export default function SupervisorVehiculos({ usuario, vigilantes = [] }) {
   const [busqueda, setBusqueda] = useState('')
 
   const cargar = useCallback(async () => {
-    const [a, f, c] = await Promise.all([
-      supabase.from('accesos').select('*').not('placa', 'is', null).order('id', { ascending: false }).limit(300),
-      supabase.from('vehiculos_fijos').select('placa, propietario, destino, parqueadero, estado'),
-      supabase.from('parqueaderos_config').select('cupo_visitantes').eq('id', 1).maybeSingle()
-    ])
-    setError(a.error ? a.error.message : '')
-    setAccesos((a.data || []).filter(x => normalizarPlaca(x.placa)))
-    setFijos((f.data || []).filter(x => x.estado !== 'inactivo'))
-    setCupo(c.data?.cupo_visitantes ?? null)
-    setCargando(false)
+    try {
+      const [a, f, c, t] = await Promise.all([
+        registrosAccesoApi.listar(),
+        vehiculosApi.listar({ es_fijo: 'true', activo: 'true' }),
+        parqueaderosApi.getConfig(),
+        turnosApi.listar()
+      ])
+      setError('')
+      const listaAccesos = (Array.isArray(a) ? a : []).filter(x => x.vehiculo && normalizarPlaca(x.vehiculo.placa))
+      setAccesos(listaAccesos)
+      setFijos(Array.isArray(f) ? f : [])
+      setCupo(c?.cupo_visitantes ?? null)
+      const listaTurnos = Array.isArray(t) ? t : []
+      setTurnos(listaTurnos)
+      setTurnoId(prev => {
+        if (prev && listaTurnos.some(x => x._id === prev)) return prev
+        const activo = listaTurnos.find(x => ['aceptado', 'activo', 'programado'].includes(x.estado)) || listaTurnos[0]
+        return activo?._id || ''
+      })
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setCargando(false)
+    }
   }, [])
 
   useEffect(() => {
     cargar()
-    const canal = supabase.channel('supervisor-vehiculos')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'accesos' }, () => cargar())
-      .subscribe()
     const t = setInterval(cargar, 15000)
-    return () => { clearInterval(t); supabase.removeChannel(canal) }
+    return () => clearInterval(t)
   }, [cargar])
 
   const fijasMap = useMemo(() => new Map(fijos.map(f => [normalizarPlaca(f.placa), f])), [fijos])
-  const dentro = useMemo(() => accesos.filter(a => !a.fecha_salida), [accesos])
-  const ocupados = dentro.filter(a => !fijasMap.has(normalizarPlaca(a.placa))).length
+  const dentro = useMemo(() => accesos.filter(a => !a.hora_salida), [accesos])
+  const ocupados = dentro.filter(a => !fijasMap.has(normalizarPlaca(a.vehiculo?.placa))).length
   const disponibles = cupo === null ? null : Math.max(cupo - ocupados, 0)
   const lleno = cupo !== null && ocupados >= cupo
   const placaFija = fijasMap.get(normalizarPlaca(placa))
 
-  const nombrePorId = useMemo(() => {
-    const m = {}
-    vigilantes.forEach(v => { m[String(v.idusuario)] = nombreDe(v) })
-    return m
-  }, [vigilantes])
-  const quien = (a) => String(a.idusuario) === String(idUsuario) ? 'Tú (supervisor)' : (nombrePorId[String(a.idusuario)] || (a.idusuario ? `Usuario #${a.idusuario}` : '—'))
-
-  // Si la placa es de un vehículo fijo, se completan los datos del propietario
   useEffect(() => {
     if (placaFija) {
-      setNombre(n => n || placaFija.propietario || '')
+      const partes = String(placaFija.propietario || '').trim().split(/\s+/)
+      setNombre(n => n || partes[0] || '')
+      setApellido(ap => ap || partes.slice(1).join(' ') || 'Propietario')
       setDestino(d => d || placaFija.destino || '')
     }
-  }, [placaFija?.placa])
+  }, [placaFija])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     const placaNorm = normalizarPlaca(placa)
     if (!placaNorm) return Swal.fire('Falta la placa', 'Escribe la placa del vehículo del visitante.', 'warning')
-
-    // Se consulta de nuevo la base de datos: un vigilante pudo haberlo ingresado hace un momento
-    const { data: frescos } = await supabase.from('accesos').select('id, placa').is('fecha_salida', null)
-    const adentroAhora = (frescos || []).filter(a => normalizarPlaca(a.placa))
-    if (adentroAhora.some(a => normalizarPlaca(a.placa) === placaNorm)) {
-      await cargar()
-      return Swal.fire('Vehículo ya está dentro', `La placa ${placaNorm} ya figura dentro del conjunto. No se puede ingresar de nuevo hasta registrar su salida.`, 'warning')
-    }
-    if (!placaFija) {
-      const ocupadosAhora = adentroAhora.filter(a => !fijasMap.has(normalizarPlaca(a.placa))).length
-      if (cupo !== null && ocupadosAhora >= cupo) {
-        await cargar()
-        return Swal.fire('Parqueaderos llenos', `El límite de parqueaderos para visitantes es ${cupo} y todos están ocupados. Registra la salida de un vehículo antes de dejar ingresar otro.`, 'warning')
-      }
-    }
+    if (!turnoId) return Swal.fire('Sin turno activo', 'Debe existir al menos un turno programado o activo para asociar el registro de acceso.', 'warning')
 
     setGuardando(true)
-    const { error } = await supabase.from('accesos').insert([{
-      nombre_visitante: nombre.trim(),
-      destino: destino.trim(),
-      placa: placa.trim().toUpperCase(),
-      idusuario: idUsuario
-    }])
-    setGuardando(false)
-    if (error) return Swal.fire(error.code === '23505' ? 'Vehículo ya está dentro' : 'Error', error.code === '23505' ? 'Esa placa ya figura dentro del conjunto.' : error.message, error.code === '23505' ? 'warning' : 'error')
+    try {
+      const frescos = await registrosAccesoApi.listar({ en_predio: 'true' })
+      const adentroAhora = (Array.isArray(frescos) ? frescos : []).filter(a => a.vehiculo && normalizarPlaca(a.vehiculo.placa))
 
-    toast(placaFija ? `Vehículo fijo de ${placaFija.propietario}` : 'Vehículo de visitante registrado')
-    setNombre(''); setDestino(''); setPlaca('')
-    await cargar()
+      if (adentroAhora.some(a => normalizarPlaca(a.vehiculo.placa) === placaNorm)) {
+        await cargar()
+        return Swal.fire('Vehículo ya está dentro', `La placa ${placaNorm} ya figura dentro del conjunto. No se puede ingresar de nuevo hasta registrar su salida.`, 'warning')
+      }
+
+      if (!placaFija) {
+        const ocupadosAhora = adentroAhora.filter(a => !fijasMap.has(normalizarPlaca(a.vehiculo.placa))).length
+        if (cupo !== null && ocupadosAhora >= cupo) {
+          await cargar()
+          return Swal.fire('Parqueaderos llenos', `El límite de parqueaderos para visitantes es ${cupo} y todos están ocupados. Registra la salida de un vehículo antes de dejar ingresar otro.`, 'warning')
+        }
+      }
+
+      // 1. Resolver o crear PersonaAcceso
+      const docNum = documento.trim() || `VIS-${Date.now()}`
+      const personasFound = await personasApi.listar({ documento: docNum })
+      let personaId = personasFound?.[0]?._id
+      if (!personaId) {
+        const creada = await personasApi.crear({
+          primer_nombre: nombre.trim(),
+          primer_apellido: apellido.trim() || 'Visitante',
+          documento: { tipo: 'CC', numero: docNum },
+          tipo_persona: placaFija ? 'residente' : 'visitante'
+        })
+        personaId = creada._id
+      }
+
+      // 2. Resolver o crear Vehiculo
+      const vehsFound = await vehiculosApi.listar({ placa: placaNorm })
+      const exacto = (Array.isArray(vehsFound) ? vehsFound : []).find(v => normalizarPlaca(v.placa) === placaNorm)
+      let vehiculoId = exacto?._id
+      if (!vehiculoId) {
+        const creadoV = await vehiculosApi.crear({ placa: placaNorm, tipo: 'automóvil' })
+        vehiculoId = creadoV._id
+      }
+
+      // 3. Crear RegistroAcceso
+      await registrosAccesoApi.crear({
+        turno: turnoId,
+        persona: personaId,
+        vehiculo: vehiculoId,
+        apartamento_destino: destino.trim()
+      })
+
+      toast(placaFija ? `Vehículo fijo de ${placaFija.propietario}` : 'Vehículo de visitante registrado')
+      setNombre(''); setApellido(''); setDocumento(''); setDestino(''); setPlaca('')
+      await cargar()
+    } catch (err) {
+      Swal.fire('Error', err.message, 'error')
+    } finally {
+      setGuardando(false)
+    }
   }
 
   const registrarSalida = async (a) => {
+    const visitanteNombre = a.persona ? `${a.persona.primer_nombre || ''} ${a.persona.primer_apellido || ''}`.trim() : 'Visitante'
     const r = await Swal.fire({
       title: '¿Registrar salida?',
-      text: `Sale el vehículo ${a.placa} (${a.nombre_visitante}).`,
+      text: `Sale el vehículo ${a.vehiculo?.placa} (${visitanteNombre}).`,
       icon: 'question', showCancelButton: true,
       confirmButtonText: 'Sí, registrar salida', cancelButtonText: 'Cancelar'
     })
     if (!r.isConfirmed) return
-    const { data, error } = await supabase.from('accesos')
-      .update({ fecha_salida: new Date().toISOString() })
-      .eq('id', a.id).is('fecha_salida', null).select()
-    if (error) return Swal.fire('Error', error.message, 'error')
-    if (!data || data.length === 0) {
+    try {
+      await registrosAccesoApi.registrarSalida(a._id)
+      toast('Salida registrada')
       await cargar()
-      return Swal.fire('Ya estaba registrada', 'La salida de este vehículo ya fue registrada.', 'info')
+    } catch (err) {
+      Swal.fire('Error', err.message, 'error')
     }
-    toast('Salida registrada')
-    await cargar()
   }
 
   const visibles = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
     const qp = normalizarPlaca(busqueda)
     return accesos.filter(a => {
-      const estOk = verFiltro === 'todos' || !a.fecha_salida
-      const txtOk = !q || `${a.nombre_visitante || ''} ${a.destino || ''} ${a.placa || ''}`.toLowerCase().includes(q) || (qp && normalizarPlaca(a.placa).includes(qp))
+      const estOk = verFiltro === 'todos' || !a.hora_salida
+      const nombreVis = a.persona ? `${a.persona.primer_nombre || ''} ${a.persona.primer_apellido || ''}` : ''
+      const placaStr = a.vehiculo?.placa || ''
+      const txtOk = !q || `${nombreVis} ${a.apartamento_destino || ''} ${placaStr}`.toLowerCase().includes(q) || (qp && normalizarPlaca(placaStr).includes(qp))
       return estOk && txtOk
     })
   }, [accesos, verFiltro, busqueda])
@@ -150,26 +190,45 @@ export default function SupervisorVehiculos({ usuario, vigilantes = [] }) {
         <span className="eyebrow">VEHÍCULOS DE VISITANTES</span>
         <h3 className="h5 mb-3">Registrar ingreso de un vehículo</h3>
         <form onSubmit={handleSubmit} className="row g-3">
-          <div className="col-md-3">
+          <div className="col-md-2">
             <label className="form-label fw-semibold small">Placa</label>
             <input className="form-control" placeholder="Ej: ABC123" value={placa} onChange={e => setPlaca(e.target.value)} required />
             {placaFija && (
               <small className="text-success fw-semibold d-block mt-1">
-                <i className="bi bi-patch-check-fill me-1"></i>Vehículo fijo de {placaFija.propietario}{placaFija.parqueadero ? ` · Parq. ${placaFija.parqueadero}` : ''}
+                <i className="bi bi-patch-check-fill me-1"></i>Fijo: {placaFija.propietario}{placaFija.parqueadero ? ` · ${placaFija.parqueadero}` : ''}
               </small>
             )}
           </div>
-          <div className="col-md-4">
-            <label className="form-label fw-semibold small">Nombre del visitante</label>
-            <input className="form-control" placeholder="Nombre completo" value={nombre} onChange={e => setNombre(e.target.value)} required />
+          <div className="col-md-2">
+            <label className="form-label fw-semibold small">Documento</label>
+            <input className="form-control" placeholder="CC / Doc" value={documento} onChange={e => setDocumento(e.target.value)} required />
           </div>
-          <div className="col-md-3">
+          <div className="col-md-2">
+            <label className="form-label fw-semibold small">Nombre</label>
+            <input className="form-control" placeholder="Nombre" value={nombre} onChange={e => setNombre(e.target.value)} required />
+          </div>
+          <div className="col-md-2">
+            <label className="form-label fw-semibold small">Apellido</label>
+            <input className="form-control" placeholder="Apellido" value={apellido} onChange={e => setApellido(e.target.value)} required />
+          </div>
+          <div className="col-md-2">
             <label className="form-label fw-semibold small">Destino / Apto</label>
             <input className="form-control" placeholder="Ej: Apto 501" value={destino} onChange={e => setDestino(e.target.value)} required />
           </div>
-          <div className="col-md-2 d-flex align-items-end">
-            <button className="btn btn-primary w-100" disabled={guardando}>
-              <i className="bi bi-arrow-right-circle-fill me-2"></i>{guardando ? '...' : 'Ingresar'}
+          <div className="col-md-2">
+            <label className="form-label fw-semibold small">Turno</label>
+            <select className="form-select" value={turnoId} onChange={e => setTurnoId(e.target.value)} required>
+              <option value="">Seleccionar...</option>
+              {turnos.map(t => (
+                <option key={t._id} value={t._id}>
+                  {t.puesto_vigilancia?.nombre_identificador || 'Turno'} · {t.empleado?.nombre || ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="col-12 text-end">
+            <button className="btn btn-primary px-4" disabled={guardando}>
+              <i className="bi bi-arrow-right-circle-fill me-2"></i>{guardando ? '...' : 'Registrar Ingreso'}
             </button>
           </div>
         </form>
@@ -202,19 +261,21 @@ export default function SupervisorVehiculos({ usuario, vigilantes = [] }) {
 
         <div className="table-responsive">
           <table className="table table-hover align-middle mb-0">
-            <thead><tr><th>Ingreso</th><th>Placa</th><th>Visitante</th><th>Destino</th><th>Registrado por</th><th>Estado</th><th className="text-end">Acciones</th></tr></thead>
+            <thead><tr><th>Ingreso</th><th>Placa</th><th>Visitante</th><th>Destino</th><th>Turno / Vigilante</th><th>Estado</th><th className="text-end">Acciones</th></tr></thead>
             <tbody>
               {visibles.map(a => {
-                const adentro = !a.fecha_salida
-                const esFijo = fijasMap.has(normalizarPlaca(a.placa))
+                const adentro = !a.hora_salida
+                const placaStr = a.vehiculo?.placa || ''
+                const esFijo = fijasMap.has(normalizarPlaca(placaStr))
+                const nombreVis = a.persona ? `${a.persona.primer_nombre || ''} ${a.persona.primer_apellido || ''}`.trim() : '—'
                 return (
-                  <tr key={a.id}>
-                    <td>{hora(a.fecha_ingreso)}</td>
-                    <td><span className="badge bg-dark">{a.placa}</span>{esFijo && <span className="badge bg-primary ms-2">Fijo</span>}</td>
-                    <td className="fw-semibold">{a.nombre_visitante}</td>
-                    <td>{a.destino}</td>
-                    <td>{quien(a)}</td>
-                    <td>{adentro ? <span className="badge bg-success">Dentro</span> : <span className="badge bg-secondary">Salió {hora(a.fecha_salida)}</span>}</td>
+                  <tr key={a._id}>
+                    <td>{hora(a.hora_entrada)}</td>
+                    <td><span className="badge bg-dark">{placaStr}</span>{esFijo && <span className="badge bg-primary ms-2">Fijo</span>}</td>
+                    <td className="fw-semibold">{nombreVis}</td>
+                    <td>{a.apartamento_destino}</td>
+                    <td>{a.turno?.puesto_vigilancia?.nombre_identificador || '—'}</td>
+                    <td>{adentro ? <span className="badge bg-success">Dentro</span> : <span className="badge bg-secondary">Salió {hora(a.hora_salida)}</span>}</td>
                     <td className="text-end">
                       {adentro && <button className="btn btn-sm btn-outline-primary" onClick={() => registrarSalida(a)}><i className="bi bi-box-arrow-right me-1"></i>Salida</button>}
                     </td>

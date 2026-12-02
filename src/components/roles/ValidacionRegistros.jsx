@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { supabase } from '../../supabase/client'
+import { usersApi } from '../../services/centralguardApi'
 import Swal from 'sweetalert2'
 
 const EVENTO = 'registros-actualizados'
 
-// Globito rojo con la cantidad de registros pendientes (se pone en el menú lateral)
 export function ContadorPendientes() {
   const [n, setN] = useState(0)
 
   useEffect(() => {
     let vivo = true
     const contar = async () => {
-      const { count } = await supabase.from('usuarios')
-        .select('idusuario', { count: 'exact', head: true })
-        .eq('estado_registro', 'pendiente')
-      if (vivo) setN(count || 0)
+      try {
+        const lista = await usersApi.listar({ estado_registro: 'pendiente' })
+        if (vivo) setN(Array.isArray(lista) ? lista.length : 0)
+      } catch {
+        // Silencioso en el contador
+      }
     }
     contar()
     const t = setInterval(contar, 15000)
@@ -28,23 +29,20 @@ export function ContadorPendientes() {
 
 export default function ValidacionRegistros() {
   const [usuarios, setUsuarios] = useState([])
-  const [roles, setRoles] = useState([])
   const [filtro, setFiltro] = useState('pendiente')
   const [busqueda, setBusqueda] = useState('')
   const [cargando, setCargando] = useState(true)
 
   const cargar = useCallback(async (silencioso = false) => {
     if (!silencioso) setCargando(true)
-    const [u, r] = await Promise.all([
-      // Sin pedir la contraseña
-      supabase.from('usuarios')
-        .select('idusuario, idroles, usuario, nombre, apellido, estado_registro')
-        .order('idusuario', { ascending: false }),
-      supabase.from('roles').select('*')
-    ])
-    setUsuarios(u.data || [])
-    setRoles(r.data || [])
-    setCargando(false)
+    try {
+      const data = await usersApi.listar()
+      setUsuarios(Array.isArray(data) ? data : [])
+    } catch (error) {
+      if (!silencioso) Swal.fire('Error', error.message, 'error')
+    } finally {
+      setCargando(false)
+    }
   }, [])
 
   useEffect(() => {
@@ -53,12 +51,7 @@ export default function ValidacionRegistros() {
     return () => clearInterval(t)
   }, [cargar])
 
-  const rolNombre = (idroles) => {
-    const rol = roles.find(r => String(r.idroles) === String(idroles))
-    return rol?.nombre_rol || rol?.nombre || 'Vigilante'
-  }
-
-  const estadoDe = (u) => u.estado_registro || 'aprobado'
+  const estadoDe = (u) => u.estado_registro || (u.activo === false ? 'pendiente' : 'aprobado')
 
   const conteo = useMemo(() => ({
     pendiente: usuarios.filter(u => estadoDe(u) === 'pendiente').length,
@@ -70,40 +63,43 @@ export default function ValidacionRegistros() {
     const q = busqueda.trim().toLowerCase()
     return usuarios.filter(u => {
       const estadoOk = filtro === 'todos' || estadoDe(u) === filtro
-      const textoOk = !q || `${u.nombre || ''} ${u.apellido || ''} ${u.usuario || ''}`.toLowerCase().includes(q)
+      const textoOk = !q || `${u.nombre || ''} ${u.apellido || ''} ${u.correo || ''}`.toLowerCase().includes(q)
       return estadoOk && textoOk
     })
   }, [usuarios, filtro, busqueda])
 
   const cambiarEstado = async (u, nuevo) => {
-  const nombre = `${u.nombre || ''} ${u.apellido || ''}`.trim() || u.usuario
-  const aceptar = nuevo === 'aprobado'
+    const nombre = `${u.nombre || ''} ${u.apellido || ''}`.trim() || u.correo
+    const aceptar = nuevo === 'aprobado'
 
-  const r = await Swal.fire({
-    title: aceptar ? '¿Aceptar registro?' : '¿Rechazar registro?',
-    text: aceptar
-      ? `${nombre} podrá iniciar sesión en el sistema.`
-      : `${nombre} no podrá iniciar sesión.`,
-    icon: aceptar ? 'question' : 'warning',
-    showCancelButton: true,
-    confirmButtonColor: aceptar ? '#198754' : '#d33',
-    confirmButtonText: aceptar ? 'Sí, aceptar' : 'Sí, rechazar',
-    cancelButtonText: 'Cancelar'
-  })
-  if (!r.isConfirmed) return
-
-  const { error } = await supabase.from('usuarios')
-    .update({ estado_registro: nuevo })
-    .eq('idusuario', u.idusuario)
-
-    if (error) return Swal.fire('Error', error.message, 'error')
-
-    Swal.fire({
-      toast: true, position: 'top-end', icon: 'success', timer: 2500, showConfirmButton: false,
-      title: nuevo === 'aprobado' ? `${nombre} fue aceptado` : `${nombre} fue rechazado`
+    const r = await Swal.fire({
+      title: aceptar ? '¿Aceptar registro?' : '¿Rechazar registro?',
+      text: aceptar
+        ? `${nombre} podrá iniciar sesión en el sistema.`
+        : `${nombre} no podrá iniciar sesión.`,
+      icon: aceptar ? 'question' : 'warning',
+      showCancelButton: true,
+      confirmButtonColor: aceptar ? '#198754' : '#d33',
+      confirmButtonText: aceptar ? 'Sí, aceptar' : 'Sí, rechazar',
+      cancelButtonText: 'Cancelar'
     })
-    window.dispatchEvent(new Event(EVENTO))
-    cargar(true)
+    if (!r.isConfirmed) return
+
+    try {
+      await usersApi.actualizar(u._id, {
+        estado_registro: nuevo,
+        activo: nuevo === 'aprobado'
+      })
+
+      Swal.fire({
+        toast: true, position: 'top-end', icon: 'success', timer: 2500, showConfirmButton: false,
+        title: nuevo === 'aprobado' ? `${nombre} fue aceptado` : `${nombre} fue rechazado`
+      })
+      window.dispatchEvent(new Event(EVENTO))
+      cargar(true)
+    } catch (error) {
+      Swal.fire('Error', error.message, 'error')
+    }
   }
 
   const badge = (estado) => {
@@ -151,16 +147,16 @@ export default function ValidacionRegistros() {
         <div className="table-responsive">
           <table className="table table-hover align-middle mb-0">
             <thead>
-              <tr><th>Nombre</th><th>Usuario / correo</th><th>Rol</th><th>Estado</th><th className="text-end">Acciones</th></tr>
+              <tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th className="text-end">Acciones</th></tr>
             </thead>
             <tbody>
               {visibles.map(u => {
                 const estado = estadoDe(u)
                 return (
-                  <tr key={u.idusuario}>
+                  <tr key={u._id}>
                     <td className="fw-semibold">{`${u.nombre || ''} ${u.apellido || ''}`.trim() || 'Sin nombre'}</td>
-                    <td>{u.usuario}</td>
-                    <td><span className="badge rounded-pill text-bg-light border">{rolNombre(u.idroles)}</span></td>
+                    <td>{u.correo}</td>
+                    <td><span className="badge rounded-pill text-bg-light border text-capitalize">{u.rol || 'vigilante'}</span></td>
                     <td>{badge(estado)}</td>
                     <td className="text-end">
                       {estado !== 'aprobado' && (

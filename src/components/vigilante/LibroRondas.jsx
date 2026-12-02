@@ -1,56 +1,63 @@
-import { useEffect, useState } from 'react'
-import { supabase } from '../../supabase/client'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { turnosApi } from '../../services/centralguardApi'
 import Swal from 'sweetalert2'
 
 const ESTADO = {
   programado: { texto: 'Programado', clase: 'bg-secondary' },
   aceptado: { texto: 'En curso', clase: 'bg-info text-dark' },
+  activo: { texto: 'En curso', clase: 'bg-info text-dark' },
   terminado: { texto: 'Terminado', clase: 'bg-success' },
-  cerrado: { texto: 'Cerrado', clase: 'bg-dark' }
+  finalizado: { texto: 'Terminado', clase: 'bg-success' },
+  cerrado: { texto: 'Cerrado', clase: 'bg-dark' },
+  cancelado: { texto: 'Cancelado', clase: 'bg-danger' }
 }
 
 const dia = (f) => String(f || '').slice(0, 10)
-const hora = (h) => String(h || '').slice(0, 5)
+const hora = (h) => {
+  if (!h) return '—'
+  try {
+    return new Date(h).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', hour12: false })
+  } catch {
+    return String(h).slice(0, 5)
+  }
+}
 const horaLocal = (f) => f ? new Date(f).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', hour12: true }) : ''
 
 export default function LibroRondas({ usuario }) {
-  const idUsuario = usuario?.idusuario
-
-  // Turnos que el supervisor le asignó a ESTE vigilante
+  const idUsuario = usuario?._id || usuario?.idusuario
   const [turnos, setTurnos] = useState([])
   const [error, setError] = useState('')
   const hoyStr = new Date().toLocaleDateString('en-CA')
+  const conocidosRef = useRef(null)
 
-  // Turnos de hoy en adelante, más los que aceptó y todavía no termina (aunque sean de días anteriores)
-  const cargarTurnos = async () => {
+  const cargarTurnos = useCallback(async () => {
     if (!idUsuario) return
-    const { data, error } = await supabase.from('turnos').select('*')
-      .eq('idusuario', idUsuario)
-      .or(`fecha.gte.${hoyStr},estado.eq.aceptado`)
-      .order('fecha', { ascending: true })
-      .order('hora_inicio', { ascending: true })
-    setError(error ? 'No se pudieron cargar los turnos. Avisa al administrador para que ejecute el SQL pendiente. (' + error.message + ')' : '')
-    setTurnos(data || [])
-  }
+    try {
+      const data = await turnosApi.listar({ empleado: idUsuario })
+      const lista = (Array.isArray(data) ? data : [])
+        .filter(t => dia(t.fecha) >= hoyStr || ['aceptado', 'activo'].includes(t.estado))
+        .sort((a, b) => new Date(a.fecha) - new Date(b.fecha))
+
+      if (conocidosRef.current !== null) {
+        const nuevos = lista.filter(t => !conocidosRef.current.has(t._id) && t.estado === 'programado')
+        if (nuevos.length > 0) {
+          Swal.fire({ toast: true, position: 'top-end', icon: 'info', title: 'Tu supervisor te asignó un nuevo turno', timer: 4000, showConfirmButton: false })
+        }
+      }
+      conocidosRef.current = new Set(lista.map(t => t._id))
+      setError('')
+      setTurnos(lista)
+    } catch (err) {
+      setError('No se pudieron cargar los turnos: ' + err.message)
+    }
+  }, [idUsuario, hoyStr])
 
   useEffect(() => {
     if (!idUsuario) return
     cargarTurnos()
-    // Sin filtro en el canal: Supabase no envía los DELETE cuando hay filtro,
-    // y así el turno desaparece al instante si el supervisor lo elimina.
-    const canal = supabase.channel(`turnos-${idUsuario}`)
-      .on('postgres_changes',
-        { event: '*', schema: 'public', table: 'turnos' },
-        (payload) => {
-          cargarTurnos()
-          if (payload.eventType === 'INSERT' && String(payload.new?.idusuario) === String(idUsuario)) {
-            Swal.fire({ toast: true, position: 'top-end', icon: 'info', title: 'Tu supervisor te asignó un nuevo turno', timer: 4000, showConfirmButton: false })
-          }
-        })
-      .subscribe()
-    const t = setInterval(cargarTurnos, 15000) // respaldo por si el tiempo real no está activo
-    return () => { clearInterval(t); supabase.removeChannel(canal) }
-  }, [idUsuario])
+    const t = setInterval(cargarTurnos, 15000)
+    return () => clearInterval(t)
+  }, [idUsuario, cargarTurnos])
 
   const formatoFecha = (f) => {
     try {
@@ -58,38 +65,30 @@ export default function LibroRondas({ usuario }) {
     } catch { return dia(f) }
   }
 
-  // Solo se cambia si el turno sigue en el estado que el vigilante estaba viendo
-  // (por ejemplo, si el administrador lo cerró mientras tanto, no se pisa)
-  const cambiar = async (t, cambios, mensajeOk) => {
-    const { data, error } = await supabase.from('turnos').update(cambios)
-      .eq('id', t.id).eq('idusuario', idUsuario).eq('estado', t.estado || 'programado').select()
-
-    if (error) return Swal.fire('Error', error.message, 'error')
-    if (!data || data.length === 0) {
-      await cargarTurnos()
-      return Swal.fire('El turno cambió', 'Este turno ya fue modificado (quizá lo cerró el administrador). Se actualizó la lista.', 'info')
-    }
-    setTurnos(prev => prev.map(x => x.id === t.id ? data[0] : x))
-    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: mensajeOk, timer: 2500, showConfirmButton: false })
-  }
-
   const aceptar = async (t) => {
     const r = await Swal.fire({
       title: '¿Aceptar este turno?',
-      text: `${formatoFecha(t.fecha)} · ${hora(t.hora_inicio)} - ${hora(t.hora_fin)} · ${t.puesto}`,
+      text: `${formatoFecha(t.fecha)} · ${hora(t.hora_inicio)} - ${hora(t.hora_fin)} · ${t.puesto_vigilancia?.nombre_identificador || 'Puesto'}`,
       icon: 'question',
       showCancelButton: true,
       confirmButtonText: 'Sí, aceptar',
       cancelButtonText: 'Cancelar'
     })
     if (!r.isConfirmed) return
-    await cambiar(t, { estado: 'aceptado', fecha_aceptacion: new Date().toISOString() }, 'Turno aceptado. ¡Buen servicio!')
+    try {
+      const actualizado = await turnosApi.aceptar(t._id)
+      setTurnos(prev => prev.map(x => x._id === t._id ? actualizado : x))
+      Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Turno aceptado. ¡Buen servicio!', timer: 2500, showConfirmButton: false })
+    } catch (err) {
+      await cargarTurnos()
+      Swal.fire('Aviso', err.message, 'info')
+    }
   }
 
   const terminar = async (t) => {
     const r = await Swal.fire({
       title: '¿Terminar este turno?',
-      text: `${formatoFecha(t.fecha)} · ${hora(t.hora_inicio)} - ${hora(t.hora_fin)} · ${t.puesto}`,
+      text: `${formatoFecha(t.fecha)} · ${hora(t.hora_inicio)} - ${hora(t.hora_fin)} · ${t.puesto_vigilancia?.nombre_identificador || 'Puesto'}`,
       input: 'textarea',
       inputLabel: 'Nota de entrega del puesto (opcional)',
       inputPlaceholder: 'Ej: Entregué el puesto sin novedades',
@@ -98,11 +97,17 @@ export default function LibroRondas({ usuario }) {
       cancelButtonText: 'Cancelar'
     })
     if (!r.isConfirmed) return
-    await cambiar(t, {
-      estado: 'terminado',
-      fecha_terminado: new Date().toISOString(),
-      nota_terminado: (r.value || '').trim() || null
-    }, 'Turno terminado. El administrador lo revisará y cerrará.')
+    try {
+      const actualizado = await turnosApi.finalizar(t._id, {
+        estado: 'terminado',
+        nota_terminado: (r.value || '').trim() || null
+      })
+      setTurnos(prev => prev.map(x => x._id === t._id ? actualizado : x))
+      Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Turno terminado. El administrador lo revisará y cerrará.', timer: 2500, showConfirmButton: false })
+    } catch (err) {
+      await cargarTurnos()
+      Swal.fire('Aviso', err.message, 'info')
+    }
   }
 
   return (
@@ -141,8 +146,8 @@ export default function LibroRondas({ usuario }) {
                 const esHoy = dia(t.fecha) === hoyStr
                 const esFuturo = dia(t.fecha) > hoyStr
                 return (
-                  <div className="col-md-6 col-lg-4" key={t.id}>
-                    <div className={`border rounded-4 p-3 h-100 text-dark d-flex flex-column ${estado === 'aceptado' ? 'border-info bg-info bg-opacity-10' : esHoy ? 'border-primary bg-primary bg-opacity-10' : 'bg-light'}`}>
+                  <div className="col-md-6 col-lg-4" key={t._id}>
+                    <div className={`border rounded-4 p-3 h-100 text-dark d-flex flex-column ${['aceptado', 'activo'].includes(estado) ? 'border-info bg-info bg-opacity-10' : esHoy ? 'border-primary bg-primary bg-opacity-10' : 'bg-light'}`}>
                       <div className="d-flex justify-content-between align-items-start mb-2 gap-2">
                         <strong className="text-capitalize">{formatoFecha(t.fecha)}</strong>
                         <div className="d-flex gap-1 flex-wrap justify-content-end">
@@ -151,7 +156,8 @@ export default function LibroRondas({ usuario }) {
                         </div>
                       </div>
                       <div className="small mb-1"><i className="bi bi-clock me-2 text-primary"></i>{hora(t.hora_inicio)} - {hora(t.hora_fin)}</div>
-                      <div className="small mb-1"><i className="bi bi-geo-alt-fill me-2 text-primary"></i>{t.puesto}</div>
+                      <div className="small mb-1"><i className="bi bi-geo-alt-fill me-2 text-primary"></i>{t.puesto_vigilancia?.nombre_identificador || '—'}</div>
+                      {t.conjunto?.nombre_conjunto && <div className="small mb-1"><i className="bi bi-building me-2 text-primary"></i>{t.conjunto.nombre_conjunto}</div>}
                       {t.observaciones && <div className="small text-secondary mt-2"><i className="bi bi-chat-left-text me-2"></i>{t.observaciones}</div>}
 
                       {t.fecha_aceptacion && <div className="small text-secondary mt-2">Aceptado a las {horaLocal(t.fecha_aceptacion)}</div>}
@@ -163,10 +169,10 @@ export default function LibroRondas({ usuario }) {
                             ? <small className="text-muted">Podrás aceptarlo el día del turno.</small>
                             : <button className="btn btn-primary btn-sm w-100 fw-bold" onClick={() => aceptar(t)}>✓ Aceptar turno</button>
                         )}
-                        {estado === 'aceptado' && (
+                        {['aceptado', 'activo'].includes(estado) && (
                           <button className="btn btn-success btn-sm w-100 fw-bold" onClick={() => terminar(t)}>■ Terminar turno</button>
                         )}
-                        {estado === 'terminado' && <small className="text-muted">Esperando el cierre del administrador.</small>}
+                        {['terminado', 'finalizado'].includes(estado) && <small className="text-muted">Esperando el cierre del administrador.</small>}
                         {estado === 'cerrado' && <small className="text-muted">Turno cerrado por el administrador.</small>}
                       </div>
                     </div>

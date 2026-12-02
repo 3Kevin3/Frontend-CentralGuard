@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { supabase } from '../../supabase/client'
+import { mensajesApi } from '../../services/centralguardApi'
 import Swal from 'sweetalert2'
 
 const normalizar = (v) => String(v || '').trim().toLowerCase()
@@ -24,16 +24,18 @@ export default function AdminChat() {
   const finRef = useRef(null)
 
   const cargar = useCallback(async () => {
-    const { data } = await supabase.from('mensajes_internos').select('*').order('fecha', { ascending: true })
-    setMensajes((data || []).filter(esChatSupAdmin))
+    try {
+      const data = await mensajesApi.listar()
+      setMensajes((Array.isArray(data) ? data : []).filter(esChatSupAdmin))
+    } catch {
+      // Silencioso en polling
+    }
   }, [])
 
   useEffect(() => {
     cargar()
-    const canal = supabase.channel('admin-chat')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'mensajes_internos' }, () => cargar())
-      .subscribe()
-    return () => { supabase.removeChannel(canal) }
+    const t = setInterval(cargar, 5000)
+    return () => clearInterval(t)
   }, [cargar])
 
   useEffect(() => { finRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [mensajes])
@@ -42,13 +44,19 @@ export default function AdminChat() {
     const contenido = nuevoMensaje.trim()
     if (!contenido) return
     setEnviando(true)
-    const { data, error } = await supabase.from('mensajes_internos')
-      .insert([{ remitente: 'Administrador', destinatario: 'Supervisor', mensaje: contenido }])
-      .select().single()
-    setEnviando(false)
-    if (error || !data) return Swal.fire('No se pudo enviar', error?.message || 'Error', 'error')
-    setMensajes(prev => [...prev, data])
-    setNuevoMensaje('')
+    try {
+      const data = await mensajesApi.crear({
+        remitente: 'Administrador',
+        destinatario: 'Supervisor',
+        mensaje: contenido
+      })
+      setMensajes(prev => [...prev, data])
+      setNuevoMensaje('')
+    } catch (error) {
+      Swal.fire('No se pudo enviar', error.message || 'Error', 'error')
+    } finally {
+      setEnviando(false)
+    }
   }
 
   const editar = async (id, textoActual) => {
@@ -57,9 +65,12 @@ export default function AdminChat() {
       showCancelButton: true, confirmButtonText: 'Guardar', cancelButtonText: 'Cancelar'
     })
     if (value && value.trim() !== textoActual) {
-      const { error } = await supabase.from('mensajes_internos').update({ mensaje: value.trim() }).eq('id', id)
-      if (error) return Swal.fire('Error', 'No se pudo editar el mensaje.', 'error')
-      setMensajes(prev => prev.map(m => m.id === id ? { ...m, mensaje: value.trim() } : m))
+      try {
+        await mensajesApi.actualizar(id, { mensaje: value.trim() })
+        setMensajes(prev => prev.map(m => m._id === id ? { ...m, mensaje: value.trim() } : m))
+      } catch {
+        Swal.fire('Error', 'No se pudo editar el mensaje.', 'error')
+      }
     }
   }
 
@@ -69,9 +80,12 @@ export default function AdminChat() {
       showCancelButton: true, confirmButtonText: 'Sí, eliminar', cancelButtonText: 'Cancelar'
     })
     if (!r.isConfirmed) return
-    const { error } = await supabase.from('mensajes_internos').delete().eq('id', id)
-    if (error) return Swal.fire('Error', 'No se pudo eliminar el mensaje.', 'error')
-    setMensajes(prev => prev.filter(m => m.id !== id))
+    try {
+      await mensajesApi.eliminar(id)
+      setMensajes(prev => prev.filter(m => m._id !== id))
+    } catch {
+      Swal.fire('Error', 'No se pudo eliminar el mensaje.', 'error')
+    }
   }
 
   return (
@@ -92,15 +106,15 @@ export default function AdminChat() {
           const propio = normalizar(m.remitente) === 'administrador'
           const texto = m.mensaje || m.contenido
           return (
-            <div key={m.id} className={`message-row ${propio ? 'message-own' : 'message-other'}`}>
+            <div key={m._id} className={`message-row ${propio ? 'message-own' : 'message-other'}`}>
               <div className="message-bubble">
                 <p className="mb-1">{texto}</p>
                 <div className="message-footer">
-                  <span className="message-time">{hora(m.fecha)}</span>
+                  <span className="message-time">{hora(m.createdAt || m.fecha)}</span>
                   {propio && (
                     <div className="chat-actions">
-                      <button className="chat-btn-action" onClick={() => editar(m.id, texto)}>Editar</button>
-                      <button className="chat-btn-action" onClick={() => eliminar(m.id)}>Eliminar</button>
+                      <button className="chat-btn-action" onClick={() => editar(m._id, texto)}>Editar</button>
+                      <button className="chat-btn-action" onClick={() => eliminar(m._id)}>Eliminar</button>
                     </div>
                   )}
                 </div>

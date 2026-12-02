@@ -1,57 +1,68 @@
-import { useEffect, useState } from 'react'
-import { supabase } from '../../supabase/client'
+import { useCallback, useEffect, useState } from 'react'
+import { objetosApi, puestosApi } from '../../services/centralguardApi'
 import Swal from 'sweetalert2'
 
-export default function ObjetosPerdidos({ usuario }) {
-  const idUsuario = usuario?.idusuario
+export default function ObjetosPerdidos() {
   const [objetos, setObjetos] = useState([])
+  const [puestos, setPuestos] = useState([])
   const [articulo, setArticulo] = useState('')
   const [ubicacion, setUbicacion] = useState('')
+  const [puestoId, setPuestoId] = useState('')
   const [entregadoA, setEntregadoA] = useState('')
   const [estado, setEstado] = useState('en_custodia')
   const [editId, setEditId] = useState(null)
 
-  const cargarObjetos = async () => {
-    if (!idUsuario) return
-    const { data } = await supabase.from('objetos_perdidos').select('*')
-      .eq('idusuario', idUsuario)
-      .order('fecha_registro', { ascending: false })
-    setObjetos(data || [])
-  }
+  const cargarObjetos = useCallback(async () => {
+    try {
+      const [oData, pData] = await Promise.all([
+        objetosApi.listar(),
+        puestosApi.listar({ activo: 'true' })
+      ])
+      setObjetos(Array.isArray(oData) ? oData : [])
+      setPuestos(Array.isArray(pData) ? pData : [])
+    } catch {
+      // silencioso
+    }
+  }, [])
 
   useEffect(() => {
-    if (!idUsuario) return
     cargarObjetos()
-    // Se actualiza solo cuando el supervisor elimina o cambia un objeto
-    const canal = supabase.channel(`vig-objetos-${idUsuario}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'objetos_perdidos' }, () => cargarObjetos())
-      .subscribe()
     const t = setInterval(cargarObjetos, 15000)
-    return () => { clearInterval(t); supabase.removeChannel(canal) }
-  }, [idUsuario])
+    return () => clearInterval(t)
+  }, [cargarObjetos])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    if (editId) {
-      await supabase.from('objetos_perdidos')
-        .update({ articulo, ubicacion_hallazgo: ubicacion, estado, entregado_a: entregadoA })
-        .eq('id', editId).eq('idusuario', idUsuario)
-      Swal.fire('Actualizado', 'Registro de objeto modificado', 'success')
-      setEditId(null)
-    } else {
-      await supabase.from('objetos_perdidos')
-        .insert([{ articulo, ubicacion_hallazgo: ubicacion, estado, entregado_a: entregadoA, idusuario: idUsuario }])
-      Swal.fire('Registrado', 'Objeto en custodia reportado', 'success')
+    try {
+      const payload = {
+        nombre_objeto: articulo.trim(),
+        descripcion_detallada: ubicacion.trim(),
+        puesto_vigilancia: puestoId || null,
+        estado,
+        entregado_a: entregadoA.trim() || null
+      }
+      if (editId) {
+        await objetosApi.actualizar(editId, payload)
+        Swal.fire('Actualizado', 'Registro de objeto modificado', 'success')
+        setEditId(null)
+      } else {
+        await objetosApi.crear(payload)
+        Swal.fire('Registrado', 'Objeto en custodia reportado', 'success')
+      }
+      setArticulo(''); setUbicacion(''); setPuestoId(''); setEntregadoA(''); setEstado('en_custodia')
+      cargarObjetos()
+    } catch (err) {
+      Swal.fire('Error', err.message, 'error')
     }
-    setArticulo(''); setUbicacion(''); setEntregadoA(''); setEstado('en_custodia'); cargarObjetos()
   }
 
   const prepararEdicion = (item) => {
-    setEditId(item.id)
-    setArticulo(item.articulo)
-    setUbicacion(item.ubicacion_hallazgo || '')
+    setEditId(item._id)
+    setArticulo(item.nombre_objeto || '')
+    setUbicacion(item.descripcion_detallada || '')
+    setPuestoId(item.puesto_vigilancia?._id || item.puesto_vigilancia || '')
     setEntregadoA(item.entregado_a || '')
-    setEstado(item.estado)
+    setEstado(item.estado || 'en_custodia')
   }
 
   return (
@@ -62,21 +73,33 @@ export default function ObjetosPerdidos({ usuario }) {
           <input className="form-control" placeholder="Artículo / Objeto" value={articulo} onChange={e => setArticulo(e.target.value)} required />
         </div>
         <div className="col-md-3">
-          <input className="form-control" placeholder="Lugar donde se halló" value={ubicacion} onChange={e => setUbicacion(e.target.value)} />
+          <input className="form-control" placeholder="Lugar o descripción del hallazgo" value={ubicacion} onChange={e => setUbicacion(e.target.value)} />
+        </div>
+        <div className="col-md-2">
+          <select className="form-select" value={puestoId} onChange={e => setPuestoId(e.target.value)}>
+            <option value="">Puesto (opcional)</option>
+            {puestos.map(p => <option key={p._id} value={p._id}>{p.nombre_identificador}</option>)}
+          </select>
         </div>
         <div className="col-md-2">
           <select className="form-select" value={estado} onChange={e => setEstado(e.target.value)}>
             <option value="en_custodia">En custodia</option>
             <option value="entregado">Entregado</option>
+            <option value="descartado">Descartado</option>
           </select>
         </div>
         <div className="col-md-2">
           <input className="form-control" placeholder="Entregado a (opcional)" value={entregadoA} onChange={e => setEntregadoA(e.target.value)} />
         </div>
-        <div className="col-md-2">
-          <button className={`btn w-100 ${editId ? 'btn-warning' : 'btn-info text-white'}`}>
-            {editId ? 'Guardar' : 'Registrar'}
+        <div className="col-12 text-end">
+          <button className={`btn ${editId ? 'btn-warning' : 'btn-info text-white'} px-4`}>
+            {editId ? 'Guardar cambios' : 'Registrar objeto'}
           </button>
+          {editId && (
+            <button type="button" className="btn btn-outline-secondary ms-2" onClick={() => { setEditId(null); setArticulo(''); setUbicacion(''); setPuestoId(''); setEntregadoA(''); setEstado('en_custodia') }}>
+              Cancelar
+            </button>
+          )}
         </div>
       </form>
 
@@ -85,7 +108,8 @@ export default function ObjetosPerdidos({ usuario }) {
           <tr>
             <th>Fecha</th>
             <th>Artículo</th>
-            <th>Ubicación</th>
+            <th>Puesto</th>
+            <th>Descripción / Hallazgo</th>
             <th>Estado</th>
             <th>Entregado a</th>
             <th>Acción</th>
@@ -93,11 +117,12 @@ export default function ObjetosPerdidos({ usuario }) {
         </thead>
         <tbody>
           {objetos.map(o => (
-            <tr key={o.id}>
-              <td>{new Date(o.fecha_registro).toLocaleDateString()}</td>
-              <td>{o.articulo}</td>
-              <td>{o.ubicacion_hallazgo || 'N/A'}</td>
-              <td><span className={`badge ${o.estado === 'entregado' ? 'bg-success' : 'bg-warning text-dark'}`}>{o.estado}</span></td>
+            <tr key={o._id}>
+              <td>{o.fecha_hallazgo ? new Date(o.fecha_hallazgo).toLocaleDateString() : '—'}</td>
+              <td>{o.nombre_objeto}</td>
+              <td>{o.puesto_vigilancia?.nombre_identificador || '—'}</td>
+              <td>{o.descripcion_detallada || 'N/A'}</td>
+              <td><span className={`badge ${o.estado === 'entregado' ? 'bg-success' : o.estado === 'descartado' ? 'bg-secondary' : 'bg-warning text-dark'}`}>{o.estado}</span></td>
               <td>{o.entregado_a || '—'}</td>
               <td>
                 <button className="btn btn-sm btn-outline-warning" onClick={() => prepararEdicion(o)}>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from 'react'
 import DataTable from 'react-data-table-component'
-import { supabase } from '../../supabase/client'
+import { mensajesApi, novedadesApi, rondasApi, turnosApi } from '../../services/centralguardApi'
 import Swal from 'sweetalert2'
 import './VigilantePanel.css'
 
@@ -19,57 +19,18 @@ const formatFechaMensaje = (fecha) => {
 }
 
 const customTableStyles = {
-  headRow: {
-    style: {
-      backgroundColor: 'rgba(255,255,255,0.03)',
-      borderTopStyle: 'solid',
-      borderTopWidth: '1px',
-      borderTopColor: 'rgba(255,255,255,0.08)',
-    },
-  },
-  headCells: {
-    style: {
-      color: '#94a3b8',
-      fontSize: '0.8rem',
-      fontWeight: '700',
-      textTransform: 'uppercase',
-      letterSpacing: '0.05em',
-    },
-  },
-  cells: {
-    style: {
-      fontSize: '0.875rem',
-      color: '#e2e8f0',
-    },
-  },
+  headRow: { style: { backgroundColor: 'rgba(255,255,255,0.03)', borderTopStyle: 'solid', borderTopWidth: '1px', borderTopColor: 'rgba(255,255,255,0.08)' } },
+  headCells: { style: { color: '#94a3b8', fontSize: '0.8rem', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em' } },
+  cells: { style: { fontSize: '0.875rem', color: '#e2e8f0' } },
   rows: {
     style: {
-      minHeight: '60px',
-      backgroundColor: 'transparent',
-      color: '#e2e8f0',
-      '&:not(:last-child)': {
-        borderBottomStyle: 'solid',
-        borderBottomWidth: '1px',
-        borderBottomColor: 'rgba(255,255,255,0.06)',
-      },
+      minHeight: '60px', backgroundColor: 'transparent', color: '#e2e8f0',
+      '&:not(:last-child)': { borderBottomStyle: 'solid', borderBottomWidth: '1px', borderBottomColor: 'rgba(255,255,255,0.06)' },
     },
-    highlightOnHoverStyle: {
-      backgroundColor: 'rgba(56, 189, 248, 0.10)',
-      color: '#ffffff',
-      transitionDuration: '0.15s',
-      transitionProperty: 'background-color, color',
-      outlineStyle: 'none',
-    },
+    highlightOnHoverStyle: { backgroundColor: 'rgba(56, 189, 248, 0.10)', color: '#ffffff', transitionDuration: '0.15s', transitionProperty: 'background-color, color', outlineStyle: 'none' },
   },
-  table: {
-    style: { backgroundColor: 'transparent' },
-  },
-  pagination: {
-    style: {
-      color: '#94a3b8',
-      backgroundColor: 'transparent',
-    },
-  },
+  table: { style: { backgroundColor: 'transparent' } },
+  pagination: { style: { color: '#94a3b8', backgroundColor: 'transparent' } },
 }
 
 const paginationOptions = {
@@ -79,9 +40,10 @@ const paginationOptions = {
   selectAllRowsItemText: 'Todos'
 }
 
-export default function VigilantePanel() {
+export default function VigilantePanel({ usuario }) {
   const [novedades, setNovedades] = useState([])
   const [rondas, setRondas] = useState([])
+  const [turnos, setTurnos] = useState([])
   const [mensajes, setMensajes] = useState([])
 
   const [filtroTexto, setFiltroTexto] = useState('')
@@ -89,7 +51,7 @@ export default function VigilantePanel() {
   const [filtroEstado, setFiltroEstado] = useState('Todos')
   const [filtroFecha, setFiltroFecha] = useState('')
 
-  const [tipoNovedad, setTipoNovedad] = useState('')
+  const [tipoNovedad, setTipoNovedad] = useState('Seguridad')
   const [prioridad, setPrioridad] = useState('Baja')
   const [descripcion, setDescripcion] = useState('')
   const [registrandoNovedad, setRegistrandoNovedad] = useState(false)
@@ -101,33 +63,22 @@ export default function VigilantePanel() {
   const cargar = useCallback(async () => {
     setCargando(true)
     try {
-      const [n, r, m] = await Promise.all([
-        supabase
-          .from('novedades')
-          .select('*')
-          .order('fecha', { ascending: false })
-          .order('hora', { ascending: false }),
-
-        supabase
-          .from('ronda')
-          .select('*')
-          .order('idronda', { ascending: false }),
-
-        supabase
-          .from('mensajes_internos')
-          .select('*')
-          .order('created_at', { ascending: true })
+      const [n, r, m, t] = await Promise.all([
+        novedadesApi.listar(),
+        rondasApi.listar(),
+        mensajesApi.listar(),
+        turnosApi.listar({ empleado: usuario?._id || usuario?.idusuario })
       ])
-
-      setNovedades(n.data || [])
-      setRondas(r.data || [])
-      setMensajes(m.data || [])
-    } catch (err) {
+      setNovedades(Array.isArray(n) ? n : [])
+      setRondas(Array.isArray(r) ? r : [])
+      setMensajes(Array.isArray(m) ? m : [])
+      setTurnos(Array.isArray(t) ? t : [])
+    } catch {
       Swal.fire('Error de conexión', 'No se pudieron obtener los datos.', 'error')
     } finally {
       setCargando(false)
     }
-  }, [])
+  }, [usuario])
 
   useEffect(() => {
     cargar()
@@ -136,16 +87,16 @@ export default function VigilantePanel() {
   const misNovedadesContador = novedades.length
   const rondasCompletadas = rondas.length
   const pendientes = useMemo(() => novedades.filter(n => normalizar(n.estado) === 'pendiente').length, [novedades])
-  const resueltas = useMemo(() => novedades.filter(n => normalizar(n.estado) === 'resuelta').length, [novedades])
+  const resueltas = useMemo(() => novedades.filter(n => normalizar(n.estado) === 'resuelto').length, [novedades])
 
   const visibles = useMemo(() => {
     return novedades.filter(n => {
       const prioridadOk = filtroPrioridad === 'Todas' || normalizar(n.prioridad) === normalizar(filtroPrioridad)
       const estadoOk = filtroEstado === 'Todos' || normalizar(n.estado) === normalizar(filtroEstado)
-      const fechaOk = !filtroFecha || String(n.fecha || '').slice(0, 10) === filtroFecha
+      const fechaOk = !filtroFecha || String(n.hora_reporte || n.createdAt || '').slice(0, 10) === filtroFecha
 
       const textoOk = !filtroTexto ||
-        normalizar(n.descripcion).includes(normalizar(filtroTexto)) ||
+        normalizar(n.descripcion_hechos).includes(normalizar(filtroTexto)) ||
         normalizar(n.tipo_novedad).includes(normalizar(filtroTexto))
 
       return prioridadOk && estadoOk && fechaOk && textoOk
@@ -154,62 +105,49 @@ export default function VigilantePanel() {
 
   const registrarNovedad = async (e) => {
     e.preventDefault()
-    if (!tipoNovedad.trim() || !descripcion.trim()) {
-      return Swal.fire('Campos incompletos', 'Por favor llena el tipo y la descripción.', 'warning')
+    if (!descripcion.trim()) {
+      return Swal.fire('Campos incompletos', 'Por favor llena la descripción.', 'warning')
+    }
+    const turnoActivo = turnos.find(t => ['aceptado', 'activo'].includes(t.estado)) || turnos[0]
+    if (!turnoActivo) {
+      return Swal.fire('Sin turno', 'Necesitas tener un turno asignado para reportar una novedad.', 'warning')
     }
 
     setRegistrandoNovedad(true)
-    const hoy = new Date()
-    const fecha = hoy.toISOString().split('T')[0]
-    const hora = hoy.toTimeString().split(' ')[0]
-
-    const nuevaNovedad = {
-      tipo_novedad: tipoNovedad,
-      prioridad,
-      descripcion,
-      estado: 'Pendiente',
-      fecha,
-      hora
+    try {
+      const data = await novedadesApi.crear({
+        turno: turnoActivo._id,
+        tipo_novedad: tipoNovedad,
+        prioridad,
+        descripcion_hechos: descripcion.trim(),
+        estado: 'Pendiente'
+      })
+      setNovedades(prev => [data, ...prev])
+      setTipoNovedad('Seguridad')
+      setPrioridad('Baja')
+      setDescripcion('')
+      Swal.fire('Registrada', 'La novedad fue enviada al supervisor.', 'success')
+    } catch (err) {
+      Swal.fire('Error', 'No se pudo guardar la novedad: ' + err.message, 'error')
+    } finally {
+      setRegistrandoNovedad(false)
     }
-
-    const { data, error } = await supabase
-      .from('novedades')
-      .insert([nuevaNovedad])
-      .select()
-      .single()
-
-    setRegistrandoNovedad(false)
-
-    if (error) {
-      return Swal.fire('Error', 'No se pudo guardar la novedad: ' + error.message, 'error')
-    }
-
-    setNovedades(prev => [data, ...prev])
-    setTipoNovedad('')
-    setPrioridad('Baja')
-    setDescripcion('')
-    Swal.fire('Registrada', 'La novedad fue enviada al supervisor.', 'success')
   }
 
   const columnasNovedades = useMemo(() => [
     {
       name: 'Fecha / Hora',
-      selector: row => `${row.fecha || ''} ${row.hora || ''}`,
+      selector: row => row.hora_reporte || row.createdAt || '',
       sortable: true,
       grow: 1,
       cell: row => (
         <div>
-          <div className="fw-semibold">{row.fecha || '—'}</div>
-          <small className="text-muted">{row.hora || ''}</small>
+          <div className="fw-semibold">{String(row.hora_reporte || row.createdAt || '—').slice(0, 10)}</div>
+          <small className="text-muted">{formatFechaMensaje(row.hora_reporte || row.createdAt)}</small>
         </div>
       )
     },
-    {
-      name: 'Tipo Novedad',
-      selector: row => row.tipo_novedad || '—',
-      sortable: true,
-      grow: 1
-    },
+    { name: 'Tipo Novedad', selector: row => row.tipo_novedad || '—', sortable: true, grow: 1 },
     {
       name: 'Prioridad',
       selector: row => row.prioridad || '',
@@ -217,16 +155,11 @@ export default function VigilantePanel() {
       grow: 0.8,
       cell: row => (
         <span className={`badge rounded-pill priority-${normalizar(row.prioridad)}`}>
-          {row.prioridad || 'Sin prioridad'}
+          {row.prioridad || 'Baja'}
         </span>
       )
     },
-    {
-      name: 'Descripción',
-      selector: row => row.descripcion || '—',
-      grow: 2,
-      wrap: true
-    },
+    { name: 'Descripción', selector: row => row.descripcion_hechos || '—', grow: 2, wrap: true },
     {
       name: 'Estado',
       selector: row => row.estado || 'Pendiente',
@@ -241,17 +174,15 @@ export default function VigilantePanel() {
     if (!contenido) return
 
     setEnviandoMensaje(true)
-    const { data, error } = await supabase
-      .from('mensajes_internos')
-      .insert([{ remitente: 'Vigilante', destinatario: 'Supervisor', mensaje: contenido }])
-      .select().single()
-
-    setEnviandoMensaje(false)
-
-    if (error || !data) return Swal.fire('No se pudo enviar', error?.message || 'Error', 'error')
-
-    setMensajes(prev => [...prev, data])
-    setNuevoMensaje('')
+    try {
+      const data = await mensajesApi.crear({ remitente: 'Vigilante', destinatario: 'Supervisor', mensaje: contenido })
+      setMensajes(prev => [...prev, data])
+      setNuevoMensaje('')
+    } catch (err) {
+      Swal.fire('No se pudo enviar', err.message || 'Error', 'error')
+    } finally {
+      setEnviandoMensaje(false)
+    }
   }
 
   return (
@@ -286,23 +217,18 @@ export default function VigilantePanel() {
             <div className="row g-3">
               <div className="col-md-6">
                 <label className="form-label fw-semibold">Tipo de Novedad</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder="Ej: Luces encendidas, Puerta abierta..."
-                  value={tipoNovedad}
-                  onChange={e => setTipoNovedad(e.target.value)}
-                  required
-                />
+                <select className="form-select" value={tipoNovedad} onChange={e => setTipoNovedad(e.target.value)}>
+                  <option value="Seguridad">Seguridad</option>
+                  <option value="Mantenimiento">Mantenimiento</option>
+                  <option value="Convivencia">Convivencia</option>
+                  <option value="Emergencia">Emergencia</option>
+                  <option value="Otra">Otra</option>
+                </select>
               </div>
 
               <div className="col-md-6">
                 <label className="form-label fw-semibold">Prioridad</label>
-                <select
-                  className="form-select"
-                  value={prioridad}
-                  onChange={e => setPrioridad(e.target.value)}
-                >
+                <select className="form-select" value={prioridad} onChange={e => setPrioridad(e.target.value)}>
                   <option value="Baja">Baja</option>
                   <option value="Media">Media</option>
                   <option value="Alta">Alta</option>
@@ -343,25 +269,12 @@ export default function VigilantePanel() {
           <div className="filters-bar mb-3">
             <div>
               <label>Buscar</label>
-              <input
-                type="text"
-                className="form-control form-control-sm"
-                placeholder="Texto..."
-                value={filtroTexto}
-                onChange={e => setFiltroTexto(e.target.value)}
-              />
+              <input type="text" className="form-control form-control-sm" placeholder="Texto..." value={filtroTexto} onChange={e => setFiltroTexto(e.target.value)} />
             </div>
-
             <div>
               <label>Fecha</label>
-              <input
-                type="date"
-                className="form-control form-control-sm"
-                value={filtroFecha}
-                onChange={e => setFiltroFecha(e.target.value)}
-              />
+              <input type="date" className="form-control form-control-sm" value={filtroFecha} onChange={e => setFiltroFecha(e.target.value)} />
             </div>
-
             <div>
               <label>Prioridad</label>
               <select className="form-select form-select-sm" value={filtroPrioridad} onChange={e => setFiltroPrioridad(e.target.value)}>
@@ -371,22 +284,18 @@ export default function VigilantePanel() {
                 <option>Alta</option>
               </select>
             </div>
-
             <div>
               <label>Estado</label>
               <select className="form-select form-select-sm" value={filtroEstado} onChange={e => setFiltroEstado(e.target.value)}>
                 <option>Todos</option>
                 <option>Pendiente</option>
-                <option>En proceso</option>
-                <option>Resuelta</option>
+                <option>En Gestión</option>
+                <option>Resuelto</option>
+                <option>Cancelado</option>
               </select>
             </div>
-
             <button className="btn btn-outline-secondary btn-sm align-self-end" onClick={() => {
-              setFiltroTexto('')
-              setFiltroFecha('')
-              setFiltroPrioridad('Todas')
-              setFiltroEstado('Todos')
+              setFiltroTexto(''); setFiltroFecha(''); setFiltroPrioridad('Todas'); setFiltroEstado('Todos')
             }}>Limpiar</button>
           </div>
 
@@ -418,10 +327,10 @@ export default function VigilantePanel() {
 
           <div className="chat-messages">
             {mensajes.map((m, i) => (
-              <div key={i} className={`message-row ${normalizar(m.remitente) === 'vigilante' ? 'message-own' : 'message-other'}`}>
+              <div key={m._id || i} className={`message-row ${normalizar(m.remitente) === 'vigilante' ? 'message-own' : 'message-other'}`}>
                 <div className="message-bubble">
                   <p className="mb-1">{m.mensaje || m.contenido}</p>
-                  <small className="opacity-75">{formatFechaMensaje(m.created_at)}</small>
+                  <small className="opacity-75">{formatFechaMensaje(m.createdAt)}</small>
                 </div>
               </div>
             ))}
@@ -461,7 +370,7 @@ function StatCard({ icon, title, value, color }) {
 function EstadoNovedad({ estado }) {
   const valor = estado || 'Pendiente'
   let clase = 'status-pending'
-  if (normalizar(valor) === 'en proceso') clase = 'status-process'
-  if (normalizar(valor) === 'resuelta') clase = 'status-resolved'
+  if (normalizar(valor) === 'en gestión') clase = 'status-process'
+  if (normalizar(valor) === 'resuelto') clase = 'status-resolved'
   return <span className={`badge rounded-pill ${clase}`}>{valor}</span>
 }

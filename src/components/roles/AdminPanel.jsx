@@ -1,30 +1,43 @@
 import { useEffect, useMemo, useState } from 'react'
-import { supabase } from '../../supabase/client'
+import {
+  conjuntosApi,
+  parqueaderosApi,
+  puestosApi,
+  registrosAccesoApi,
+  turnosApi,
+  usersApi,
+  vehiculosApi
+} from '../../services/centralguardApi'
 import Swal from 'sweetalert2'
 import AdminChat from './AdminChat'
 
-// Se piden solo estas columnas: la contraseña (hash y salt) nunca debe llegar al navegador
-const COLUMNAS_USUARIO = 'idusuario, idroles, usuario, nombre, apellido, estado_registro'
+const TIPOS_PUESTO = ['Portería Principal', 'Portería Vehicular', 'Recepción', 'Parqueadero', 'Torre', 'Ronda', 'Otro']
+const TIPOS_VEHICULO = ['automóvil', 'motocicleta', 'bicicleta', 'camión', 'otro']
 
-// Escapa texto antes de meterlo en el HTML de SweetAlert (evita que un nombre con <script> se ejecute)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
-const nombreDe = (u) => `${u.nombre || ''} ${u.apellido || ''}`.trim() || 'Sin nombre'
-const estadoDe = (u) => u.estado_registro || 'aprobado'
+const nombreDe = (u) => `${u?.nombre || ''} ${u?.apellido || ''}`.trim() || 'Sin nombre'
+const estadoDe = (u) => u.estado_registro || (u.activo === false ? 'pendiente' : 'aprobado')
 const hoy = () => new Date().toLocaleDateString('en-CA')
 const dia = (f) => String(f || '').slice(0, 10)
-const hora = (h) => String(h || '').slice(0, 5)
+const hora = (h) => {
+  if (!h) return '—'
+  try {
+    return new Date(h).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', hour12: false })
+  } catch {
+    return String(h).slice(0, 5)
+  }
+}
 
 const claseEstadoCuenta = (e) => e === 'pendiente' ? 'bg-warning text-dark' : e === 'rechazado' ? 'bg-danger' : 'bg-success'
 
-// Ciclo de un turno: programado → aceptado (lo acepta el vigilante) → terminado (lo termina el vigilante) → cerrado (lo cierra el administrador)
 const estadoTurno = (t) => {
-  if (t.estado === 'cerrado') return 'cerrado'
-  if (t.estado === 'terminado') return 'terminado'
-  if (t.estado === 'aceptado') return 'aceptado'
+  if (t.estado === 'cerrado' || t.estado === 'cancelado') return 'cerrado'
+  if (t.estado === 'terminado' || t.estado === 'finalizado') return 'terminado'
+  if (t.estado === 'aceptado' || t.estado === 'activo') return 'aceptado'
   return dia(t.fecha) < hoy() ? 'vencido' : 'programado'
 }
-// Campo de búsqueda con lupa, texto descriptivo y botón para borrar
+
 function CampoBusqueda({ value, onChange, etiqueta, ayuda, placeholder }) {
   return (
     <div className="search-field">
@@ -58,24 +71,19 @@ const ETIQUETA_TURNO = {
   cerrado: { texto: 'Cerrado', clase: 'bg-secondary' }
 }
 
-// Las placas se comparan sin guiones ni espacios (igual que en el control de accesos del vigilante)
 const placaNorm = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 const fechaHora = (f) => f ? new Date(f).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) : '—'
-
 const toast = (title) => Swal.fire({ toast: true, position: 'top-end', icon: 'success', timer: 2000, showConfirmButton: false, title })
 
-// `usuario` es quien inició sesión (App.jsx debe pasarlo: <AdminPanel usuario={usuario} />)
 export default function AdminPanel({ usuario: yo }) {
-  const [tab, setTab] = useState('usuarios') // usuarios | turnos | puestos | parqueaderos | vehiculos | conjuntos | personal | chat
+  const [tab, setTab] = useState('usuarios')
   const [usuarios, setUsuarios] = useState([])
-  const [roles, setRoles] = useState([])
-  const [personal, setPersonal] = useState([])
   const [conjuntos, setConjuntos] = useState([])
   const [puestos, setPuestos] = useState([])
   const [turnos, setTurnos] = useState([])
   const [vehiculos, setVehiculos] = useState([])
-  const [cupo, setCupo] = useState(null) // límite de parqueaderos para visitantes (null = sin límite)
-  const [dentro, setDentro] = useState([]) // vehículos que están dentro del conjunto ahora
+  const [cupo, setCupo] = useState(null)
+  const [dentro, setDentro] = useState([])
   const [busquedaVehiculo, setBusquedaVehiculo] = useState('')
 
   const [busqueda, setBusqueda] = useState('')
@@ -83,127 +91,116 @@ export default function AdminPanel({ usuario: yo }) {
   const [busquedaConjunto, setBusquedaConjunto] = useState('')
   const [busquedaPuesto, setBusquedaPuesto] = useState('')
   const [busquedaTurno, setBusquedaTurno] = useState('')
-  const [filtroTurno, setFiltroTurno] = useState('abiertos') // abiertos | cerrados | todos
+  const [filtroTurno, setFiltroTurno] = useState('abiertos')
   const [filtroFechaTurno, setFiltroFechaTurno] = useState('')
 
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
-  const [errorConjuntos, setErrorConjuntos] = useState('')
-  const [errorPuestos, setErrorPuestos] = useState('')
-  const [errorTurnos, setErrorTurnos] = useState('')
-  const [errorParqueo, setErrorParqueo] = useState('')
 
   const cargar = async () => {
     setCargando(true)
-    setError(''); setErrorConjuntos(''); setErrorPuestos(''); setErrorTurnos(''); setErrorParqueo('')
-
-    const [u, r, p, c, pu, t, vf, cfg, ac] = await Promise.all([
-      supabase.from('usuarios').select(COLUMNAS_USUARIO).order('idusuario', { ascending: false }),
-      supabase.from('roles').select('*'),
-      supabase.from('personal').select('*'),
-      supabase.from('conjuntos').select('*').order('nombre', { ascending: true }),
-      supabase.from('puestos').select('*').order('nombre', { ascending: true }),
-      supabase.from('turnos').select('*').order('fecha', { ascending: false }).order('hora_inicio', { ascending: false }),
-      supabase.from('vehiculos_fijos').select('*').order('placa', { ascending: true }),
-      supabase.from('parqueaderos_config').select('cupo_visitantes').eq('id', 1).maybeSingle(),
-      supabase.from('accesos').select('*').is('fecha_salida', null)
-    ])
-
-    if (u.error) setError(`Error al cargar datos principales: ${u.error.message}`)
-    if (c.error) setErrorConjuntos(mensajeBD(c.error, 'conjuntos'))
-    if (pu.error) setErrorPuestos(mensajeBD(pu.error, 'puestos'))
-    if (t.error) setErrorTurnos(mensajeBD(t.error, 'turnos'))
-    if (vf.error) setErrorParqueo(mensajeBD(vf.error, 'vehiculos_fijos'))
-    else if (cfg.error) setErrorParqueo(mensajeBD(cfg.error, 'parqueaderos_config'))
-
-    setUsuarios(u.data || [])
-    setRoles(r.data || [])
-    setPersonal(p.data || [])
-    setConjuntos(c.data || [])
-    setPuestos(pu.data || [])
-    setTurnos(t.data || [])
-    setVehiculos(vf.data || [])
-    setCupo(cfg.data?.cupo_visitantes ?? null)
-    setDentro((ac.data || []).filter(a => placaNorm(a.placa)))
-    setCargando(false)
+    setError('')
+    try {
+      const [u, c, pu, t, vf, cfg, ac] = await Promise.all([
+        usersApi.listar(),
+        conjuntosApi.listar(),
+        puestosApi.listar(),
+        turnosApi.listar(),
+        vehiculosApi.listar({ es_fijo: 'true' }),
+        parqueaderosApi.getConfig(),
+        registrosAccesoApi.listar({ en_predio: 'true' })
+      ])
+      setUsuarios(Array.isArray(u) ? u : [])
+      setConjuntos(Array.isArray(c) ? c : [])
+      setPuestos(Array.isArray(pu) ? pu : [])
+      setTurnos(Array.isArray(t) ? t : [])
+      setVehiculos(Array.isArray(vf) ? vf : [])
+      setCupo(cfg?.cupo_visitantes ?? null)
+      setDentro((Array.isArray(ac) ? ac : []).filter(a => a.vehiculo && placaNorm(a.vehiculo.placa)))
+    } catch (err) {
+      setError(`Error al cargar datos: ${err.message}`)
+    } finally {
+      setCargando(false)
+    }
   }
 
-  // Refrescos parciales (los usa el tiempo real, para no recargar todo el panel)
   const recargarTurnos = async () => {
-    const { data } = await supabase.from('turnos').select('*').order('fecha', { ascending: false }).order('hora_inicio', { ascending: false })
-    if (data) setTurnos(data)
+    try {
+      const data = await turnosApi.listar()
+      if (Array.isArray(data)) setTurnos(data)
+    } catch { /* silencioso */ }
   }
+
   const recargarAccesos = async () => {
-    const { data } = await supabase.from('accesos').select('*').is('fecha_salida', null)
-    if (data) setDentro(data.filter(a => placaNorm(a.placa)))
+    try {
+      const data = await registrosAccesoApi.listar({ en_predio: 'true' })
+      if (Array.isArray(data)) setDentro(data.filter(a => a.vehiculo && placaNorm(a.vehiculo.placa)))
+    } catch { /* silencioso */ }
   }
 
   useEffect(() => {
     cargar()
-    // Cuando un vigilante acepta o termina un turno, o registra una entrada o salida, el panel se actualiza solo
-    const canal = supabase.channel('admin-panel-vivo')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'turnos' }, () => recargarTurnos())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'accesos' }, () => recargarAccesos())
-      .subscribe()
-    return () => { supabase.removeChannel(canal) }
+    const t = setInterval(() => { recargarTurnos(); recargarAccesos() }, 15000)
+    return () => clearInterval(t)
   }, [])
 
-  const rolNombre = (idroles) => {
-    const rol = roles.find(r => String(r.idroles) === String(idroles))
-    return rol?.nombre_rol || rol?.nombre || 'Sin rol'
+  const conjuntoNombre = (ref) => {
+    if (!ref) return '—'
+    if (typeof ref === 'object') return ref.nombre_conjunto || '—'
+    return conjuntos.find(c => String(c._id) === String(ref))?.nombre_conjunto || '—'
   }
 
-  const conjuntoNombre = (id) => conjuntos.find(c => String(c.id) === String(id))?.nombre || '—'
-
-  // ---------------- Personal ----------------
-  const eliminarRegistro = async (tabla, id, nombreItem) => {
-    const confirmacion = await Swal.fire({
-      title: '¿Estás seguro?',
-      text: `Se eliminará permanentemente "${nombreItem}".`,
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonColor: '#d33',
-      cancelButtonColor: '#3085d6',
-      confirmButtonText: 'Sí, eliminar',
-      cancelButtonText: 'Cancelar'
-    })
-
-    if (confirmacion.isConfirmed) {
-      const { error } = await supabase.from(tabla).delete().eq('id', id)
-      if (error) {
-        Swal.fire('Error', error.message, 'error')
-      } else {
-        Swal.fire('Eliminado', 'El registro fue eliminado correctamente.', 'success')
-        cargar()
-      }
-    }
-  }
-
+  // ---------------- Personal (registro directo de usuarios por admin) ----------------
   const crearEmpleado = async () => {
     const { value: formValues } = await Swal.fire({
-      title: 'Nuevo Empleado',
+      title: 'Nuevo Trabajador / Usuario',
       html:
-        '<input id="swal-nombre" class="swal2-input" placeholder="Nombre completo">' +
-        '<input id="swal-doc" class="swal2-input" placeholder="Documento de identidad">' +
-        '<input id="swal-cargo" class="swal2-input" placeholder="Cargo">' +
+        '<input id="swal-nombre" class="swal2-input" placeholder="Nombre *">' +
+        '<input id="swal-apellido" class="swal2-input" placeholder="Apellido *">' +
+        '<input id="swal-doc" class="swal2-input" placeholder="Documento de identidad *">' +
+        '<input id="swal-correo" type="email" class="swal2-input" placeholder="Correo electrónico *">' +
+        '<input id="swal-pass" type="password" class="swal2-input" placeholder="Contraseña *">' +
         '<input id="swal-tel" class="swal2-input" placeholder="Teléfono">' +
-        '<input id="swal-dir" class="swal2-input" placeholder="Dirección">',
+        '<select id="swal-rol" class="swal2-select" style="display:flex;margin:1em auto">' +
+          '<option value="vigilante">Vigilante</option>' +
+          '<option value="supervisor">Supervisor</option>' +
+          '<option value="administrador">Administrador</option>' +
+        '</select>',
       focusConfirm: false,
       showCancelButton: true,
-      preConfirm: () => ({
-        nombre_completo: document.getElementById('swal-nombre').value,
-        documento: document.getElementById('swal-doc').value,
-        cargo: document.getElementById('swal-cargo').value,
-        telefono: document.getElementById('swal-tel').value,
-        direccion: document.getElementById('swal-dir').value,
-        fecha_ingreso: new Date().toISOString().split('T')[0]
-      })
+      confirmButtonText: 'Registrar',
+      cancelButtonText: 'Cancelar',
+      preConfirm: () => {
+        const nombre = document.getElementById('swal-nombre').value.trim()
+        const apellido = document.getElementById('swal-apellido').value.trim()
+        const doc = document.getElementById('swal-doc').value.trim()
+        const correo = document.getElementById('swal-correo').value.trim().toLowerCase()
+        const contrasenia = document.getElementById('swal-pass').value
+        if (!nombre || !apellido || !doc || !correo || !contrasenia) {
+          Swal.showValidationMessage('Nombre, apellido, documento, correo y contraseña son obligatorios')
+          return false
+        }
+        return {
+          nombre,
+          apellido,
+          documento: { tipo: 'CC', numero: doc },
+          correo,
+          contrasenia,
+          telefono: document.getElementById('swal-tel').value.trim() || undefined,
+          rol: document.getElementById('swal-rol').value,
+          estado_registro: 'aprobado'
+        }
+      }
     })
 
     if (formValues) {
-      const { error } = await supabase.from('personal').insert([formValues])
-      if (error) Swal.fire('Error', error.message, 'error')
-      else { Swal.fire('Éxito', 'Empleado registrado', 'success'); cargar() }
+      try {
+        await usersApi.crear(formValues)
+        Swal.fire('Éxito', 'Trabajador registrado', 'success')
+        cargar()
+      } catch (err) {
+        Swal.fire('Error', err.message, 'error')
+      }
     }
   }
 
@@ -215,11 +212,13 @@ export default function AdminPanel({ usuario: yo }) {
     Swal.fire({
       title: 'Información de la cuenta',
       html: `<table style="margin:0 auto;text-align:left;font-size:.95rem">
-        ${fila('ID', esc(u.idusuario))}
+        ${fila('ID', esc(u._id))}
         ${fila('Nombre', esc(u.nombre) || '—')}
         ${fila('Apellido', esc(u.apellido) || '—')}
-        ${fila('Usuario / correo', esc(u.usuario) || '—')}
-        ${fila('Rol', esc(rolNombre(u.idroles)))}
+        ${fila('Documento', esc(u.documento?.numero) || '—')}
+        ${fila('Correo', esc(u.correo) || '—')}
+        ${fila('Teléfono', esc(u.telefono?.numero) || '—')}
+        ${fila('Rol', esc(u.rol || 'vigilante'))}
         ${fila('Estado del registro', esc(estadoDe(u)))}
       </table>`,
       confirmButtonText: 'Cerrar'
@@ -227,17 +226,18 @@ export default function AdminPanel({ usuario: yo }) {
   }
 
   const eliminarCuenta = async (u) => {
-    if (yo?.idusuario != null && String(u.idusuario) === String(yo.idusuario)) {
+    const myId = yo?._id || yo?.id || yo?.idusuario
+    if (myId && String(u._id) === String(myId)) {
       return Swal.fire('No permitido', 'No puedes eliminar tu propia cuenta.', 'warning')
     }
-    const admins = usuarios.filter(x => String(x.idroles) === '1')
-    if (String(u.idroles) === '1' && admins.length <= 1) {
+    const admins = usuarios.filter(x => x.rol === 'administrador')
+    if (u.rol === 'administrador' && admins.length <= 1) {
       return Swal.fire('No permitido', 'Es el único administrador. Si lo eliminas nadie podría gestionar el sistema.', 'warning')
     }
 
     const conf = await Swal.fire({
       title: '¿Eliminar cuenta?',
-      text: `Se eliminará la cuenta de "${nombreDe(u)}" (${u.usuario || 'sin usuario'}). Esta acción no se puede deshacer.`,
+      text: `Se eliminará la cuenta de "${nombreDe(u)}" (${u.correo || 'sin correo'}). Esta acción no se puede deshacer.`,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonColor: '#d33',
@@ -246,32 +246,26 @@ export default function AdminPanel({ usuario: yo }) {
     })
     if (!conf.isConfirmed) return
 
-    const { data, error } = await supabase.from('usuarios').delete().eq('idusuario', u.idusuario).select('idusuario')
-
-    if (error) {
-      const msg = error.code === '23503'
-        ? 'Esta cuenta tiene registros asociados (turnos, novedades, accesos, etc.) y no se puede eliminar mientras existan.'
-        : error.message
-      return Swal.fire('No se pudo eliminar', msg, 'error')
+    try {
+      await usersApi.eliminar(u._id)
+      setUsuarios(prev => prev.filter(x => x._id !== u._id))
+      window.dispatchEvent(new Event('registros-actualizados'))
+      toast('Cuenta eliminada')
+    } catch (err) {
+      Swal.fire('No se pudo eliminar', err.message, 'error')
     }
-    if (!data || data.length === 0) {
-      return Swal.fire('No se pudo eliminar', 'La base de datos no permitió borrar la cuenta. Revisa los permisos (RLS) de la tabla usuarios.', 'error')
-    }
-
-    setUsuarios(prev => prev.filter(x => x.idusuario !== u.idusuario))
-    window.dispatchEvent(new Event('registros-actualizados')) // refresca el globito de pendientes
-    toast('Cuenta eliminada')
   }
 
   // ---------------- Turnos: cerrar, reabrir y ver detalle ----------------
-  // El vigilante acepta y termina su turno; el administrador lo revisa y lo cierra.
   const cerrarTurno = async (t) => {
     const est = estadoTurno(t)
     const forzado = est !== 'terminado'
+    const vigNom = nombreDe(t.empleado)
+    const puestoNom = t.puesto_vigilancia?.nombre_identificador || 'sin puesto'
     const r = await Swal.fire({
       title: forzado ? '¿Forzar el cierre?' : '¿Cerrar turno?',
       html: `<div style="text-align:left;font-size:.95rem">
-        <p>${esc(t.vigilante || 'Vigilante')} · ${esc(dia(t.fecha))} · ${esc(hora(t.hora_inicio))}-${esc(hora(t.hora_fin))} · ${esc(t.puesto || 'sin puesto')}</p>
+        <p>${esc(vigNom)} · ${esc(dia(t.fecha))} · ${esc(hora(t.hora_inicio))}-${esc(hora(t.hora_fin))} · ${esc(puestoNom)}</p>
         ${t.nota_terminado ? `<p><b>Nota de entrega del vigilante:</b> ${esc(t.nota_terminado)}</p>` : ''}
         ${forzado ? `<p class="text-danger">El vigilante todavía no terminó este turno (estado: ${esc(ETIQUETA_TURNO[est].texto)}). Si lo cierras ahora, queda cerrado sin su confirmación.</p>` : ''}
       </div>`,
@@ -294,7 +288,6 @@ export default function AdminPanel({ usuario: yo }) {
   }
 
   const reabrirTurno = async (t) => {
-    // Vuelve al estado en el que estaba antes de cerrarse, para no perder lo que hizo el vigilante
     const previo = t.fecha_terminado ? 'terminado' : t.fecha_aceptacion ? 'aceptado' : 'programado'
     const r = await Swal.fire({
       title: '¿Reabrir turno?',
@@ -309,19 +302,14 @@ export default function AdminPanel({ usuario: yo }) {
     await actualizarTurno(t, { estado: previo, fecha_cierre: null, cerrado_por: null, observacion_cierre: null }, 'Turno reabierto')
   }
 
-  // Solo cambia el turno si sigue en el estado que el admin estaba viendo
-  // (si el vigilante lo modificó mientras tanto, no se pisa su cambio)
   const actualizarTurno = async (t, cambios, mensajeOk) => {
-    let consulta = supabase.from('turnos').update(cambios).eq('id', t.id)
-    consulta = t.estado ? consulta.eq('estado', t.estado) : consulta.is('estado', null)
-    const { data, error } = await consulta.select()
-    if (error) return Swal.fire('Error', mensajeBD(error, 'turnos'), 'error')
-    if (!data || data.length === 0) {
-      await recargarTurnos()
-      return Swal.fire('El turno cambió', 'Este turno fue modificado mientras lo revisabas (quizá el vigilante lo aceptó o lo terminó), o la base de datos no permitió el cambio (revisa los permisos RLS de turnos). Se actualizó la lista: revísalo y vuelve a intentar.', 'info')
+    try {
+      const actualizado = await turnosApi.actualizar(t._id, cambios)
+      setTurnos(prev => prev.map(x => x._id === t._id ? actualizado : x))
+      toast(mensajeOk)
+    } catch (err) {
+      Swal.fire('Error', err.message, 'error')
     }
-    setTurnos(prev => prev.map(x => x.id === t.id ? data[0] : x))
-    toast(mensajeOk)
   }
 
   const verDetalle = (t) => {
@@ -330,10 +318,11 @@ export default function AdminPanel({ usuario: yo }) {
     Swal.fire({
       title: 'Detalle del turno',
       html: `<table style="margin:0 auto;text-align:left;font-size:.95rem">
-        ${fila('Vigilante', esc(t.vigilante) || '—')}
-        ${fila('Puesto', esc(t.puesto) || '—')}
+        ${fila('Vigilante', esc(nombreDe(t.empleado)))}
+        ${fila('Conjunto', esc(t.conjunto?.nombre_conjunto || '—'))}
+        ${fila('Puesto', esc(t.puesto_vigilancia?.nombre_identificador || '—'))}
         ${fila('Fecha y horario', `${esc(dia(t.fecha))} · ${esc(hora(t.hora_inicio))}-${esc(hora(t.hora_fin))}`)}
-        ${fila('Asignado por', esc(t.supervisor) || '—')}
+        ${fila('Asignado por', esc(t.asignado_por) || '—')}
         ${t.observaciones ? fila('Instrucciones', esc(t.observaciones)) : ''}
         ${fila('Estado', esc(ETIQUETA_TURNO[est].texto))}
         ${fila('Aceptado', esc(fechaHora(t.fecha_aceptacion)))}
@@ -347,40 +336,51 @@ export default function AdminPanel({ usuario: yo }) {
     })
   }
 
-  // ---------------- Puestos: crear, editar, eliminar ----------------
+  // ---------------- Puestos ----------------
   const formularioPuesto = async (p = {}) => {
+    const pConjuntoId = p.conjunto?._id || p.conjunto || ''
     const opcionesConjunto = conjuntos
-      .filter(c => c.estado !== 'inactivo' || String(c.id) === String(p.idconjunto))
-      .map(c => `<option value="${esc(c.id)}" ${String(c.id) === String(p.idconjunto) ? 'selected' : ''}>${esc(c.nombre)}</option>`)
+      .filter(c => c.activo !== false || String(c._id) === String(pConjuntoId))
+      .map(c => `<option value="${esc(c._id)}" ${String(c._id) === String(pConjuntoId) ? 'selected' : ''}>${esc(c.nombre_conjunto)}</option>`)
+      .join('')
+    const opcionesTipo = TIPOS_PUESTO
+      .map(tp => `<option value="${esc(tp)}" ${p.tipo_puesto === tp ? 'selected' : ''}>${esc(tp)}</option>`)
       .join('')
 
     const { value } = await Swal.fire({
-      title: p.id ? 'Editar puesto' : 'Nuevo puesto',
+      title: p._id ? 'Editar puesto' : 'Nuevo puesto',
       html:
-        `<input id="pu-nombre" class="swal2-input" placeholder="Nombre del puesto *" value="${esc(p.nombre)}">` +
-        `<input id="pu-desc" class="swal2-input" placeholder="Descripción (opcional)" value="${esc(p.descripcion)}">` +
+        `<input id="pu-nombre" class="swal2-input" placeholder="Nombre del puesto *" value="${esc(p.nombre_identificador)}">` +
+        `<select id="pu-tipo" class="swal2-select" style="display:flex;margin:1em auto">${opcionesTipo}</select>` +
         `<select id="pu-conjunto" class="swal2-select" style="display:flex;margin:1em auto">
-           <option value="">Sin conjunto asignado</option>${opcionesConjunto}
+           <option value="">Selecciona un conjunto *</option>${opcionesConjunto}
          </select>` +
+        `<input id="pu-desc" class="swal2-input" placeholder="Descripción (opcional)" value="${esc(p.descripcion)}">` +
         `<select id="pu-estado" class="swal2-select" style="display:flex;margin:1em auto">
-           <option value="activo" ${p.estado !== 'inactivo' ? 'selected' : ''}>Activo</option>
-           <option value="inactivo" ${p.estado === 'inactivo' ? 'selected' : ''}>Inactivo</option>
+           <option value="true" ${p.activo !== false ? 'selected' : ''}>Activo</option>
+           <option value="false" ${p.activo === false ? 'selected' : ''}>Inactivo</option>
          </select>`,
       focusConfirm: false,
       showCancelButton: true,
       confirmButtonText: 'Guardar',
       cancelButtonText: 'Cancelar',
       preConfirm: () => {
-        const nombre = document.getElementById('pu-nombre').value.trim()
-        if (!nombre) {
+        const nombre_identificador = document.getElementById('pu-nombre').value.trim()
+        const conjunto = document.getElementById('pu-conjunto').value
+        if (!nombre_identificador) {
           Swal.showValidationMessage('El nombre del puesto es obligatorio')
           return false
         }
+        if (!conjunto) {
+          Swal.showValidationMessage('Debes asignar un conjunto al puesto')
+          return false
+        }
         return {
-          nombre,
-          descripcion: document.getElementById('pu-desc').value.trim() || null,
-          idconjunto: document.getElementById('pu-conjunto').value || null,
-          estado: document.getElementById('pu-estado').value
+          nombre_identificador,
+          tipo_puesto: document.getElementById('pu-tipo').value,
+          conjunto,
+          descripcion: document.getElementById('pu-desc').value.trim(),
+          activo: document.getElementById('pu-estado').value === 'true'
         }
       }
     })
@@ -390,35 +390,34 @@ export default function AdminPanel({ usuario: yo }) {
   const crearPuesto = async () => {
     const datos = await formularioPuesto()
     if (!datos) return
-    const { error } = await supabase.from('puestos').insert([datos])
-    if (error) return Swal.fire('Error', mensajeBD(error, 'puestos'), 'error')
-    toast('Puesto agregado')
-    cargar()
+    try {
+      await puestosApi.crear(datos)
+      toast('Puesto agregado')
+      cargar()
+    } catch (err) {
+      Swal.fire('Error', err.message, 'error')
+    }
   }
 
   const editarPuesto = async (p) => {
     const datos = await formularioPuesto(p)
     if (!datos) return
-    const { data, error } = await supabase.from('puestos').update(datos).eq('id', p.id).select()
-    if (error) return Swal.fire('Error', mensajeBD(error, 'puestos'), 'error')
-    if (!data || data.length === 0) return Swal.fire('No se pudo guardar', 'La base de datos no permitió modificar el puesto.', 'error')
-
-    // Los turnos guardan el nombre del puesto como texto: si lo renombras, se actualizan también
-    if (datos.nombre !== p.nombre) await supabase.from('turnos').update({ puesto: datos.nombre }).eq('puesto', p.nombre)
-
-    toast('Puesto actualizado')
-    cargar()
+    try {
+      await puestosApi.actualizar(p._id, datos)
+      toast('Puesto actualizado')
+      cargar()
+    } catch (err) {
+      Swal.fire('Error', err.message, 'error')
+    }
   }
 
   const eliminarPuesto = async (p) => {
-    const { count } = await supabase.from('turnos').select('id', { count: 'exact', head: true }).eq('puesto', p.nombre)
-    const usados = count || 0
-
+    const usados = turnos.filter(t => String(t.puesto_vigilancia?._id || t.puesto_vigilancia) === String(p._id)).length
     const conf = await Swal.fire({
       title: '¿Eliminar puesto?',
       text: usados > 0
-        ? `"${p.nombre}" se usa en ${usados} turno(s). Los turnos conservarán el nombre, pero el puesto ya no aparecerá en la lista. Si solo quieres dejar de usarlo, mejor márcalo como inactivo.`
-        : `Se eliminará "${p.nombre}" permanentemente.`,
+        ? `"${p.nombre_identificador}" se usa en ${usados} turno(s). Si solo quieres dejar de usarlo, mejor márcalo como inactivo.`
+        : `Se eliminará "${p.nombre_identificador}" permanentemente.`,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonColor: '#d33',
@@ -427,44 +426,48 @@ export default function AdminPanel({ usuario: yo }) {
     })
     if (!conf.isConfirmed) return
 
-    const { data, error } = await supabase.from('puestos').delete().eq('id', p.id).select('id')
-    if (error) return Swal.fire('No se pudo eliminar', mensajeBD(error, 'puestos'), 'error')
-    if (!data || data.length === 0) return Swal.fire('No se pudo eliminar', 'La base de datos no permitió borrar el puesto.', 'error')
-    setPuestos(prev => prev.filter(x => x.id !== p.id))
-    toast('Puesto eliminado')
+    try {
+      await puestosApi.eliminar(p._id)
+      setPuestos(prev => prev.filter(x => x._id !== p._id))
+      toast('Puesto eliminado')
+    } catch (err) {
+      Swal.fire('No se pudo eliminar', err.message, 'error')
+    }
   }
 
-  // ---------------- Conjuntos: crear, editar y eliminar ----------------
+  // ---------------- Conjuntos ----------------
   const formularioConjunto = async (c = {}) => {
     const { value } = await Swal.fire({
-      title: c.id ? 'Editar conjunto' : 'Nuevo conjunto',
+      title: c._id ? 'Editar conjunto' : 'Nuevo conjunto',
       html:
-        `<input id="cj-nombre" class="swal2-input" placeholder="Nombre del conjunto *" value="${esc(c.nombre)}">` +
+        `<input id="cj-nombre" class="swal2-input" placeholder="Nombre del conjunto *" value="${esc(c.nombre_conjunto)}">` +
         `<input id="cj-nit" class="swal2-input" placeholder="NIT" value="${esc(c.nit)}">` +
-        `<input id="cj-ciudad" class="swal2-input" placeholder="Ciudad" value="${esc(c.ciudad)}">` +
-        `<input id="cj-dir" class="swal2-input" placeholder="Dirección" value="${esc(c.direccion)}">` +
-        `<input id="cj-tel" class="swal2-input" placeholder="Teléfono" value="${esc(c.telefono)}">` +
+        `<input id="cj-dir" class="swal2-input" placeholder="Dirección *" value="${esc(c.direccion)}">` +
+        `<input id="cj-correo" class="swal2-input" placeholder="Correo electrónico" value="${esc(c.correo_electronico)}">` +
+        `<input id="cj-tel" class="swal2-input" placeholder="Teléfono" value="${esc(c.telefono?.numero)}">` +
         `<select id="cj-estado" class="swal2-select" style="display:flex;margin:1em auto">
-           <option value="activo" ${c.estado !== 'inactivo' ? 'selected' : ''}>Activo</option>
-           <option value="inactivo" ${c.estado === 'inactivo' ? 'selected' : ''}>Inactivo</option>
+           <option value="true" ${c.activo !== false ? 'selected' : ''}>Activo</option>
+           <option value="false" ${c.activo === false ? 'selected' : ''}>Inactivo</option>
          </select>`,
       focusConfirm: false,
       showCancelButton: true,
       confirmButtonText: 'Guardar',
       cancelButtonText: 'Cancelar',
       preConfirm: () => {
-        const nombre = document.getElementById('cj-nombre').value.trim()
-        if (!nombre) {
-          Swal.showValidationMessage('El nombre del conjunto es obligatorio')
+        const nombre_conjunto = document.getElementById('cj-nombre').value.trim()
+        const direccion = document.getElementById('cj-dir').value.trim()
+        if (!nombre_conjunto || !direccion) {
+          Swal.showValidationMessage('Nombre del conjunto y dirección son obligatorios')
           return false
         }
+        const telNum = document.getElementById('cj-tel').value.trim()
         return {
-          nombre,
-          nit: document.getElementById('cj-nit').value.trim() || null,
-          ciudad: document.getElementById('cj-ciudad').value.trim() || null,
-          direccion: document.getElementById('cj-dir').value.trim() || null,
-          telefono: document.getElementById('cj-tel').value.trim() || null,
-          estado: document.getElementById('cj-estado').value
+          nombre_conjunto,
+          nit: document.getElementById('cj-nit').value.trim() || undefined,
+          direccion,
+          correo_electronico: document.getElementById('cj-correo').value.trim() || '',
+          telefono: telNum ? { tipo: 'fijo', numero: telNum } : undefined,
+          activo: document.getElementById('cj-estado').value === 'true'
         }
       }
     })
@@ -474,26 +477,31 @@ export default function AdminPanel({ usuario: yo }) {
   const crearConjunto = async () => {
     const datos = await formularioConjunto()
     if (!datos) return
-    const { error } = await supabase.from('conjuntos').insert([datos])
-    if (error) return Swal.fire('Error', mensajeBD(error, 'conjuntos'), 'error')
-    toast('Conjunto agregado')
-    cargar()
+    try {
+      await conjuntosApi.crear(datos)
+      toast('Conjunto agregado')
+      cargar()
+    } catch (err) {
+      Swal.fire('Error', err.message, 'error')
+    }
   }
 
   const editarConjunto = async (c) => {
     const datos = await formularioConjunto(c)
     if (!datos) return
-    const { data, error } = await supabase.from('conjuntos').update(datos).eq('id', c.id).select()
-    if (error) return Swal.fire('Error', mensajeBD(error, 'conjuntos'), 'error')
-    if (!data || data.length === 0) return Swal.fire('No se pudo guardar', 'La base de datos no permitió modificar el conjunto.', 'error')
-    setConjuntos(prev => prev.map(x => x.id === c.id ? data[0] : x))
-    toast('Conjunto actualizado')
+    try {
+      const actualizado = await conjuntosApi.actualizar(c._id, datos)
+      setConjuntos(prev => prev.map(x => x._id === c._id ? actualizado : x))
+      toast('Conjunto actualizado')
+    } catch (err) {
+      Swal.fire('Error', err.message, 'error')
+    }
   }
 
   const eliminarConjunto = async (c) => {
     const conf = await Swal.fire({
       title: '¿Eliminar conjunto?',
-      text: `Se eliminará "${c.nombre}" permanentemente. Los puestos que tenía asignados quedarán sin conjunto.`,
+      text: `Se eliminará "${c.nombre_conjunto}" permanentemente.`,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonColor: '#d33',
@@ -502,34 +510,35 @@ export default function AdminPanel({ usuario: yo }) {
     })
     if (!conf.isConfirmed) return
 
-    const { data, error } = await supabase.from('conjuntos').delete().eq('id', c.id).select('id')
-    if (error) return Swal.fire('No se pudo eliminar', mensajeBD(error, 'conjuntos'), 'error')
-    if (!data || data.length === 0) return Swal.fire('No se pudo eliminar', 'La base de datos no permitió borrar el conjunto.', 'error')
-    setConjuntos(prev => prev.filter(x => x.id !== c.id))
-    toast('Conjunto eliminado')
-    cargar()
+    try {
+      await conjuntosApi.eliminar(c._id)
+      setConjuntos(prev => prev.filter(x => x._id !== c._id))
+      toast('Conjunto eliminado')
+      cargar()
+    } catch (err) {
+      Swal.fire('No se pudo eliminar', err.message, 'error')
+    }
   }
 
-  // ---------------- Parqueaderos: límite para visitantes ----------------
-  // Los vehículos fijos activos no ocupan cupo de visitantes
-  const placasFijas = useMemo(() => new Set(vehiculos.filter(v => v.estado !== 'inactivo').map(v => placaNorm(v.placa))), [vehiculos])
-  const placasDentro = useMemo(() => new Set(dentro.map(a => placaNorm(a.placa))), [dentro])
-  const dentroVisitantes = useMemo(() => dentro.filter(a => !placasFijas.has(placaNorm(a.placa))), [dentro, placasFijas])
-  const dentroFijos = useMemo(() => dentro.filter(a => placasFijas.has(placaNorm(a.placa))), [dentro, placasFijas])
+  // ---------------- Parqueaderos ----------------
+  const placasFijas = useMemo(() => new Set(vehiculos.filter(v => v.activo !== false).map(v => placaNorm(v.placa))), [vehiculos])
+  const placasDentro = useMemo(() => new Set(dentro.map(a => placaNorm(a.vehiculo?.placa))), [dentro])
+  const dentroVisitantes = useMemo(() => dentro.filter(a => !placasFijas.has(placaNorm(a.vehiculo?.placa))), [dentro, placasFijas])
+  const dentroFijos = useMemo(() => dentro.filter(a => placasFijas.has(placaNorm(a.vehiculo?.placa))), [dentro, placasFijas])
   const ocupados = dentroVisitantes.length
   const disponibles = cupo === null ? null : Math.max(cupo - ocupados, 0)
   const lleno = cupo !== null && ocupados >= cupo
 
   const guardarCupo = async (valor) => {
-    const { data, error } = await supabase.from('parqueaderos_config').upsert({ id: 1, cupo_visitantes: valor }).select()
-    if (error) { Swal.fire('Error', mensajeBD(error, 'parqueaderos_config'), 'error'); return false }
-    if (!data || data.length === 0) {
-      Swal.fire('No se pudo guardar', 'La base de datos no permitió modificar el límite. Revisa los permisos (RLS) de la tabla parqueaderos_config.', 'error')
+    try {
+      const res = await parqueaderosApi.updateConfig(valor)
+      setCupo(res?.cupo_visitantes ?? null)
+      toast(valor === null ? 'Límite quitado' : 'Límite actualizado')
+      return true
+    } catch (err) {
+      Swal.fire('Error', err.message, 'error')
       return false
     }
-    setCupo(data[0].cupo_visitantes ?? null)
-    toast(valor === null ? 'Límite quitado' : 'Límite actualizado')
-    return true
   }
 
   const configurarCupo = async () => {
@@ -568,18 +577,20 @@ export default function AdminPanel({ usuario: yo }) {
     if (r.isConfirmed) await guardarCupo(null)
   }
 
-  // ---------------- Vehículos fijos: crear, editar, eliminar ----------------
+  // ---------------- Vehículos fijos ----------------
   const formularioVehiculo = async (v = {}) => {
+    const tiposHtml = TIPOS_VEHICULO.map(t => `<option value="${esc(t)}" ${v.tipo === t ? 'selected' : ''}>${esc(t)}</option>`).join('')
     const { value } = await Swal.fire({
-      title: v.id ? 'Editar vehículo fijo' : 'Nuevo vehículo fijo',
+      title: v._id ? 'Editar vehículo fijo' : 'Nuevo vehículo fijo',
       html:
         `<input id="vf-placa" class="swal2-input" placeholder="Placa * (Ej: ABC123)" maxlength="10" value="${esc(v.placa)}">` +
+        `<select id="vf-tipo" class="swal2-select" style="display:flex;margin:1em auto">${tiposHtml}</select>` +
         `<input id="vf-prop" class="swal2-input" placeholder="Propietario *" value="${esc(v.propietario)}">` +
         `<input id="vf-destino" class="swal2-input" placeholder="Destino (Ej: Torre 2 · Apto 501)" value="${esc(v.destino)}">` +
         `<input id="vf-parq" class="swal2-input" placeholder="Parqueadero asignado (Ej: P-14)" value="${esc(v.parqueadero)}">` +
         `<select id="vf-estado" class="swal2-select" style="display:flex;margin:1em auto">
-           <option value="activo" ${v.estado !== 'inactivo' ? 'selected' : ''}>Activo</option>
-           <option value="inactivo" ${v.estado === 'inactivo' ? 'selected' : ''}>Inactivo</option>
+           <option value="true" ${v.activo !== false ? 'selected' : ''}>Activo</option>
+           <option value="false" ${v.activo === false ? 'selected' : ''}>Inactivo</option>
          </select>`,
       focusConfirm: false,
       showCancelButton: true,
@@ -597,16 +608,18 @@ export default function AdminPanel({ usuario: yo }) {
           Swal.showValidationMessage('El propietario es obligatorio')
           return false
         }
-        if (vehiculos.some(x => x.id !== v.id && placaNorm(x.placa) === norm)) {
+        if (vehiculos.some(x => x._id !== v._id && placaNorm(x.placa) === norm)) {
           Swal.showValidationMessage('Ya existe un vehículo fijo con esa placa')
           return false
         }
         return {
           placa,
+          tipo: document.getElementById('vf-tipo').value,
           propietario,
-          destino: document.getElementById('vf-destino').value.trim() || null,
-          parqueadero: document.getElementById('vf-parq').value.trim() || null,
-          estado: document.getElementById('vf-estado').value
+          destino: document.getElementById('vf-destino').value.trim(),
+          parqueadero: document.getElementById('vf-parq').value.trim(),
+          activo: document.getElementById('vf-estado').value === 'true',
+          es_fijo: true
         }
       }
     })
@@ -616,26 +629,31 @@ export default function AdminPanel({ usuario: yo }) {
   const crearVehiculo = async () => {
     const datos = await formularioVehiculo()
     if (!datos) return
-    const { error } = await supabase.from('vehiculos_fijos').insert([datos])
-    if (error) return Swal.fire('Error', mensajeBD(error, 'vehiculos_fijos'), 'error')
-    toast('Vehículo fijo agregado')
-    cargar()
+    try {
+      await vehiculosApi.crear(datos)
+      toast('Vehículo fijo agregado')
+      cargar()
+    } catch (err) {
+      Swal.fire('Error', err.message, 'error')
+    }
   }
 
   const editarVehiculo = async (v) => {
     const datos = await formularioVehiculo(v)
     if (!datos) return
-    const { data, error } = await supabase.from('vehiculos_fijos').update(datos).eq('id', v.id).select()
-    if (error) return Swal.fire('Error', mensajeBD(error, 'vehiculos_fijos'), 'error')
-    if (!data || data.length === 0) return Swal.fire('No se pudo guardar', 'La base de datos no permitió modificar el vehículo.', 'error')
-    setVehiculos(prev => prev.map(x => x.id === v.id ? data[0] : x))
-    toast('Vehículo actualizado')
+    try {
+      const actualizado = await vehiculosApi.actualizar(v._id, datos)
+      setVehiculos(prev => prev.map(x => x._id === v._id ? actualizado : x))
+      toast('Vehículo actualizado')
+    } catch (err) {
+      Swal.fire('Error', err.message, 'error')
+    }
   }
 
   const eliminarVehiculo = async (v) => {
     const conf = await Swal.fire({
       title: '¿Eliminar vehículo fijo?',
-      text: `Se eliminará la placa ${v.placa} (${v.propietario}). Si solo quieres que deje de entrar como fijo, mejor márcalo como inactivo. Si está dentro ahora, pasará a contar como visitante.`,
+      text: `Se eliminará la placa ${v.placa} (${v.propietario}).`,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonColor: '#d33',
@@ -644,11 +662,13 @@ export default function AdminPanel({ usuario: yo }) {
     })
     if (!conf.isConfirmed) return
 
-    const { data, error } = await supabase.from('vehiculos_fijos').delete().eq('id', v.id).select('id')
-    if (error) return Swal.fire('No se pudo eliminar', mensajeBD(error, 'vehiculos_fijos'), 'error')
-    if (!data || data.length === 0) return Swal.fire('No se pudo eliminar', 'La base de datos no permitió borrar el vehículo.', 'error')
-    setVehiculos(prev => prev.filter(x => x.id !== v.id))
-    toast('Vehículo eliminado')
+    try {
+      await vehiculosApi.eliminar(v._id)
+      setVehiculos(prev => prev.filter(x => x._id !== v._id))
+      toast('Vehículo eliminado')
+    } catch (err) {
+      Swal.fire('No se pudo eliminar', err.message, 'error')
+    }
   }
 
   const vehiculosVisibles = useMemo(() => {
@@ -659,22 +679,21 @@ export default function AdminPanel({ usuario: yo }) {
       (qp && placaNorm(v.placa).includes(qp)))
   }, [vehiculos, busquedaVehiculo])
 
-  // ---------------- Filtros ----------------
   const usuariosVisibles = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
     return usuarios.filter(u =>
-      (filtroRol === 'Todos' || String(u.idroles) === filtroRol) &&
-      `${u.nombre || ''} ${u.apellido || ''} ${u.usuario || ''}`.toLowerCase().includes(q))
+      (filtroRol === 'Todos' || u.rol === filtroRol) &&
+      `${u.nombre || ''} ${u.apellido || ''} ${u.correo || ''}`.toLowerCase().includes(q))
   }, [usuarios, busqueda, filtroRol])
 
   const conjuntosVisibles = useMemo(() => {
     const q = busquedaConjunto.trim().toLowerCase()
-    return conjuntos.filter(c => `${c.nombre || ''} ${c.nit || ''} ${c.ciudad || ''} ${c.direccion || ''}`.toLowerCase().includes(q))
+    return conjuntos.filter(c => `${c.nombre_conjunto || ''} ${c.nit || ''} ${c.direccion || ''} ${c.correo_electronico || ''}`.toLowerCase().includes(q))
   }, [conjuntos, busquedaConjunto])
 
   const puestosVisibles = useMemo(() => {
     const q = busquedaPuesto.trim().toLowerCase()
-    return puestos.filter(p => `${p.nombre || ''} ${p.descripcion || ''} ${conjuntoNombre(p.idconjunto)}`.toLowerCase().includes(q))
+    return puestos.filter(p => `${p.nombre_identificador || ''} ${p.tipo_puesto || ''} ${p.descripcion || ''} ${conjuntoNombre(p.conjunto)}`.toLowerCase().includes(q))
   }, [puestos, busquedaPuesto, conjuntos])
 
   const turnosVisibles = useMemo(() => {
@@ -686,12 +705,12 @@ export default function AdminPanel({ usuario: yo }) {
         || (filtroTurno === 'por_cerrar' && est === 'terminado')
         || (filtroTurno === 'abiertos' && est !== 'cerrado')
       const fecOk = !filtroFechaTurno || dia(t.fecha) === filtroFechaTurno
-      const txtOk = !q || `${t.vigilante || ''} ${t.puesto || ''} ${t.supervisor || ''}`.toLowerCase().includes(q)
+      const txtOk = !q || `${nombreDe(t.empleado)} ${t.puesto_vigilancia?.nombre_identificador || ''} ${t.asignado_por || ''}`.toLowerCase().includes(q)
       return estOk && fecOk && txtOk
     })
   }, [turnos, filtroTurno, filtroFechaTurno, busquedaTurno])
 
-  const turnosAbiertos = turnos.filter(t => t.estado !== 'cerrado').length
+  const turnosAbiertos = turnos.filter(t => t.estado !== 'cerrado' && t.estado !== 'cancelado').length
   const turnosPorCerrar = turnos.filter(t => estadoTurno(t) === 'terminado').length
 
   const btnTab = (id, texto) => (
@@ -720,7 +739,7 @@ export default function AdminPanel({ usuario: yo }) {
         <div className="stat-card"><span className="stat-icon"></span><div><small>Puestos</small><strong>{puestos.length}</strong></div></div>
         <div className="stat-card"><span className="stat-icon"></span><div><small>Conjuntos</small><strong>{conjuntos.length}</strong></div></div>
         <div className="stat-card"><span className="stat-icon"></span><div><small>Parq. visitantes</small><strong>{ocupados} / {cupo ?? '∞'}</strong></div></div>
-        <div className="stat-card"><span className="stat-icon"></span><div><small>Personal</small><strong>{personal.length}</strong></div></div>
+        <div className="stat-card"><span className="stat-icon"></span><div><small>Vehículos fijos</small><strong>{vehiculos.length}</strong></div></div>
       </div>
 
       <div className="admin-tabs d-flex gap-2 my-3 flex-wrap">
@@ -744,22 +763,24 @@ export default function AdminPanel({ usuario: yo }) {
             <div className="toolbar-actions d-flex gap-2 flex-wrap">
               <select className="form-select" style={{ width: 'auto' }} value={filtroRol} onChange={e => setFiltroRol(e.target.value)}>
                 <option value="Todos">Todos los roles</option>
-                {roles.map(r => <option key={r.idroles} value={String(r.idroles)}>{r.nombre_rol || r.nombre}</option>)}
+                <option value="administrador">Administrador</option>
+                <option value="supervisor">Supervisor</option>
+                <option value="vigilante">Vigilante</option>
               </select>
-              <CampoBusqueda value={busqueda} onChange={setBusqueda} etiqueta="Buscar usuario" ayuda="Escribe un nombre, apellido o usuario" placeholder="Ej: Juan Pérez" />
+              <CampoBusqueda value={busqueda} onChange={setBusqueda} etiqueta="Buscar usuario" ayuda="Escribe un nombre, apellido o correo" placeholder="Ej: Juan Pérez" />
             </div>
           </div>
           <div className="table-responsive">
             <table className="table table-hover align-middle mb-0">
-              <thead><tr><th>Nombre</th><th>Usuario / correo</th><th>Rol</th><th>Estado</th><th>ID</th><th className="text-end">Acciones</th></tr></thead>
+              <thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Documento</th><th className="text-end">Acciones</th></tr></thead>
               <tbody>
-                {usuariosVisibles.map((u, i) => (
-                  <tr key={u.idusuario || i}>
+                {usuariosVisibles.map((u) => (
+                  <tr key={u._id}>
                     <td className="fw-semibold">{nombreDe(u)}</td>
-                    <td>{u.usuario || '—'}</td>
-                    <td><span className="badge rounded-pill text-bg-light border">{rolNombre(u.idroles)}</span></td>
+                    <td>{u.correo || '—'}</td>
+                    <td><span className="badge rounded-pill text-bg-light border text-capitalize">{u.rol || 'vigilante'}</span></td>
                     <td><span className={`badge ${claseEstadoCuenta(estadoDe(u))}`}>{estadoDe(u)}</span></td>
-                    <td className="text-muted">{u.idusuario ?? '—'}</td>
+                    <td className="text-muted">{u.documento?.numero || '—'}</td>
                     <td className="text-end">
                       <button className="btn btn-sm btn-outline-info me-2" onClick={() => verCuenta(u)}>👁 Ver</button>
                       <button className="btn btn-sm btn-outline-danger" onClick={() => eliminarCuenta(u)}>🗑️ Eliminar</button>
@@ -782,8 +803,6 @@ export default function AdminPanel({ usuario: yo }) {
             </div>
           </div>
 
-          {errorTurnos && <div className="alert alert-warning border-0">{errorTurnos}</div>}
-
           <div className="filters-bar mb-3">
             <div>
               <label>Mostrar</label>
@@ -799,7 +818,7 @@ export default function AdminPanel({ usuario: yo }) {
               <input type="date" className="form-control form-control-sm" value={filtroFechaTurno} onChange={e => setFiltroFechaTurno(e.target.value)} />
             </div>
             <div>
-              <CampoBusqueda value={busquedaTurno} onChange={setBusquedaTurno} etiqueta="Buscar turno" ayuda="Por vigilante, puesto o supervisor" placeholder="Ej: Carlos, Portería 2" />
+              <CampoBusqueda value={busquedaTurno} onChange={setBusquedaTurno} etiqueta="Buscar turno" ayuda="Por vigilante, puesto o supervisor" placeholder="Ej: Carlos, Portería" />
             </div>
             <button className="btn btn-outline-secondary btn-sm align-self-end" onClick={() => { setFiltroTurno('abiertos'); setFiltroFechaTurno(''); setBusquedaTurno('') }}>
               Limpiar filtros
@@ -808,17 +827,17 @@ export default function AdminPanel({ usuario: yo }) {
 
           <div className="table-responsive">
             <table className="table table-hover align-middle mb-0">
-              <thead><tr><th>Fecha</th><th>Horario</th><th>Vigilante</th><th>Puesto</th><th>Asignado por</th><th>Estado</th><th className="text-end">Acciones</th></tr></thead>
+              <thead><tr><th>Fecha</th><th>Horario</th><th>Vigilante</th><th>Puesto</th><th>Conjunto</th><th>Estado</th><th className="text-end">Acciones</th></tr></thead>
               <tbody>
                 {turnosVisibles.map(t => {
                   const est = ETIQUETA_TURNO[estadoTurno(t)]
                   return (
-                    <tr key={t.id}>
+                    <tr key={t._id}>
                       <td>{dia(t.fecha)}</td>
                       <td>{hora(t.hora_inicio)} - {hora(t.hora_fin)}</td>
-                      <td className="fw-semibold">{t.vigilante || '—'}</td>
-                      <td>{t.puesto || '—'}</td>
-                      <td>{t.supervisor || '—'}</td>
+                      <td className="fw-semibold">{nombreDe(t.empleado)}</td>
+                      <td>{t.puesto_vigilancia?.nombre_identificador || '—'}</td>
+                      <td>{t.conjunto?.nombre_conjunto || '—'}</td>
                       <td><span className={`badge ${est.clase}`}>{est.texto}</span></td>
                       <td className="text-end">
                         <button className="btn btn-sm btn-outline-info me-2" onClick={() => verDetalle(t)}>👁 Detalle</button>
@@ -850,23 +869,22 @@ export default function AdminPanel({ usuario: yo }) {
               <p>Puestos de trabajo disponibles para programar turnos.</p>
             </div>
             <div className="toolbar-actions d-flex gap-2 flex-wrap">
-              <CampoBusqueda value={busquedaPuesto} onChange={setBusquedaPuesto} etiqueta="Buscar puesto" ayuda="Por nombre, descripción o conjunto" placeholder="Ej: Portería principal" />
-              <button className="btn btn-success" onClick={crearPuesto} disabled={!!errorPuestos}>+ Agregar Puesto</button>
+              <CampoBusqueda value={busquedaPuesto} onChange={setBusquedaPuesto} etiqueta="Buscar puesto" ayuda="Por nombre, tipo, descripción o conjunto" placeholder="Ej: Portería principal" />
+              <button className="btn btn-success" onClick={crearPuesto}>+ Agregar Puesto</button>
             </div>
           </div>
 
-          {errorPuestos && <div className="alert alert-warning border-0">{errorPuestos}</div>}
-
           <div className="table-responsive">
             <table className="table table-hover align-middle mb-0">
-              <thead><tr><th>Puesto</th><th>Conjunto</th><th>Descripción</th><th>Estado</th><th className="text-end">Acciones</th></tr></thead>
+              <thead><tr><th>Puesto</th><th>Tipo</th><th>Conjunto</th><th>Descripción</th><th>Estado</th><th className="text-end">Acciones</th></tr></thead>
               <tbody>
                 {puestosVisibles.map(p => (
-                  <tr key={p.id}>
-                    <td className="fw-semibold">{p.nombre}</td>
-                    <td>{conjuntoNombre(p.idconjunto)}</td>
+                  <tr key={p._id}>
+                    <td className="fw-semibold">{p.nombre_identificador}</td>
+                    <td>{p.tipo_puesto || '—'}</td>
+                    <td>{conjuntoNombre(p.conjunto)}</td>
                     <td>{p.descripcion || '—'}</td>
-                    <td><span className={`badge ${p.estado === 'inactivo' ? 'bg-secondary' : 'bg-success'}`}>{p.estado || 'activo'}</span></td>
+                    <td><span className={`badge ${p.activo === false ? 'bg-secondary' : 'bg-success'}`}>{p.activo === false ? 'inactivo' : 'activo'}</span></td>
                     <td className="text-end">
                       <button className="btn btn-sm btn-outline-warning me-2" onClick={() => editarPuesto(p)}>✏️ Editar</button>
                       <button className="btn btn-sm btn-outline-danger" onClick={() => eliminarPuesto(p)}>🗑️ Eliminar</button>
@@ -874,7 +892,7 @@ export default function AdminPanel({ usuario: yo }) {
                   </tr>
                 ))}
                 {!puestosVisibles.length && (
-                  <tr><td colSpan="5" className="text-center py-4">{cargando ? 'Cargando...' : 'No hay puestos registrados.'}</td></tr>
+                  <tr><td colSpan="6" className="text-center py-4">{cargando ? 'Cargando...' : 'No hay puestos registrados.'}</td></tr>
                 )}
               </tbody>
             </table>
@@ -890,25 +908,23 @@ export default function AdminPanel({ usuario: yo }) {
               <p>Registra, edita y elimina los conjuntos atendidos.</p>
             </div>
             <div className="toolbar-actions d-flex gap-2 flex-wrap">
-              <CampoBusqueda value={busquedaConjunto} onChange={setBusquedaConjunto} etiqueta="Buscar conjunto" ayuda="Por nombre, NIT, ciudad o dirección" placeholder="Ej: Torres del Parque" />
-              <button className="btn btn-success" onClick={crearConjunto} disabled={!!errorConjuntos}>+ Agregar Conjunto</button>
+              <CampoBusqueda value={busquedaConjunto} onChange={setBusquedaConjunto} etiqueta="Buscar conjunto" ayuda="Por nombre, NIT o dirección" placeholder="Ej: Torres del Parque" />
+              <button className="btn btn-success" onClick={crearConjunto}>+ Agregar Conjunto</button>
             </div>
           </div>
 
-          {errorConjuntos && <div className="alert alert-warning border-0">{errorConjuntos}</div>}
-
           <div className="table-responsive">
             <table className="table table-hover align-middle mb-0">
-              <thead><tr><th>Nombre</th><th>NIT</th><th>Ciudad</th><th>Dirección</th><th>Teléfono</th><th>Estado</th><th className="text-end">Acciones</th></tr></thead>
+              <thead><tr><th>Nombre</th><th>NIT</th><th>Dirección</th><th>Correo</th><th>Teléfono</th><th>Estado</th><th className="text-end">Acciones</th></tr></thead>
               <tbody>
                 {conjuntosVisibles.map(c => (
-                  <tr key={c.id}>
-                    <td className="fw-semibold">{c.nombre}</td>
+                  <tr key={c._id}>
+                    <td className="fw-semibold">{c.nombre_conjunto}</td>
                     <td>{c.nit || '—'}</td>
-                    <td>{c.ciudad || '—'}</td>
                     <td>{c.direccion || '—'}</td>
-                    <td>{c.telefono || '—'}</td>
-                    <td><span className={`badge ${c.estado === 'inactivo' ? 'bg-secondary' : 'bg-success'}`}>{c.estado || 'activo'}</span></td>
+                    <td>{c.correo_electronico || '—'}</td>
+                    <td>{c.telefono?.numero || '—'}</td>
+                    <td><span className={`badge ${c.activo === false ? 'bg-secondary' : 'bg-success'}`}>{c.activo === false ? 'inactivo' : 'activo'}</span></td>
                     <td className="text-end">
                       <button className="btn btn-sm btn-outline-warning me-2" onClick={() => editarConjunto(c)}>✏️ Editar</button>
                       <button className="btn btn-sm btn-outline-danger" onClick={() => eliminarConjunto(c)}>🗑️ Eliminar</button>
@@ -929,27 +945,27 @@ export default function AdminPanel({ usuario: yo }) {
           <div className="panel-toolbar">
             <div>
               <h3>Información Laboral de Trabajadores</h3>
-              <p>Datos laborales e historial de empleados.</p>
+              <p>Datos laborales e historial de personal registrado en CentralGuard.</p>
             </div>
             <button className="btn btn-success" onClick={crearEmpleado}>+ Agregar Empleado</button>
           </div>
           <div className="table-responsive">
             <table className="table table-hover align-middle mb-0">
-              <thead><tr><th>Documento</th><th>Nombre</th><th>Cargo</th><th>Teléfono</th><th>Ingreso</th><th className="text-end">Acciones</th></tr></thead>
+              <thead><tr><th>Documento</th><th>Nombre</th><th>Cargo / Rol</th><th>Teléfono</th><th>Ingreso</th><th className="text-end">Acciones</th></tr></thead>
               <tbody>
-                {personal.map((p, i) => (
-                  <tr key={p.id || i}>
-                    <td>{p.documento}</td>
-                    <td className="fw-semibold">{p.nombre_completo}</td>
-                    <td><span className="badge bg-secondary">{p.cargo}</span></td>
-                    <td>{p.telefono}</td>
-                    <td>{p.fecha_ingreso}</td>
+                {usuarios.map((p) => (
+                  <tr key={p._id}>
+                    <td>{p.documento?.numero || '—'}</td>
+                    <td className="fw-semibold">{nombreDe(p)}</td>
+                    <td><span className="badge bg-secondary text-capitalize">{p.rol}</span></td>
+                    <td>{p.telefono?.numero || '—'}</td>
+                    <td>{p.createdAt ? String(p.createdAt).slice(0, 10) : '—'}</td>
                     <td className="text-end">
-                      <button className="btn btn-sm btn-outline-danger" onClick={() => eliminarRegistro('personal', p.id, p.nombre_completo)}>🗑️ Eliminar</button>
+                      <button className="btn btn-sm btn-outline-danger" onClick={() => eliminarCuenta(p)}>🗑️ Eliminar</button>
                     </td>
                   </tr>
                 ))}
-                {!personal.length && <tr><td colSpan="6" className="text-center py-4">No hay personal registrado.</td></tr>}
+                {!usuarios.length && <tr><td colSpan="6" className="text-center py-4">No hay personal registrado.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -964,12 +980,11 @@ export default function AdminPanel({ usuario: yo }) {
               <p>Define cuántos vehículos de visitantes pueden estar dentro a la vez. Los vehículos fijos no ocupan cupo.</p>
             </div>
             <div className="d-flex gap-2 flex-wrap">
-              <button className="btn btn-success" onClick={configurarCupo} disabled={!!errorParqueo}>{cupo === null ? 'Definir límite' : 'Cambiar límite'}</button>
+              <button className="btn btn-success" onClick={configurarCupo}>{cupo === null ? 'Definir límite' : 'Cambiar límite'}</button>
               {cupo !== null && <button className="btn btn-outline-secondary" onClick={quitarCupo}>Quitar límite</button>}
             </div>
           </div>
 
-          {errorParqueo && <div className="alert alert-warning border-0">{errorParqueo}</div>}
           {lleno && <div className="alert alert-danger border-0">Parqueaderos llenos: los vigilantes no podrán registrar más vehículos de visitantes hasta que salga alguno.</div>}
 
           <div className="stats-grid mb-3">
@@ -982,17 +997,21 @@ export default function AdminPanel({ usuario: yo }) {
           <h5 className="mb-2">Vehículos dentro ahora</h5>
           <div className="table-responsive">
             <table className="table table-hover align-middle mb-0">
-              <thead><tr><th>Placa</th><th>Tipo</th><th>Nombre</th><th>Destino</th><th>Ingreso</th></tr></thead>
+              <thead><tr><th>Placa</th><th>Tipo</th><th>Visitante</th><th>Destino</th><th>Ingreso</th></tr></thead>
               <tbody>
-                {dentro.map(a => (
-                  <tr key={a.id}>
-                    <td><span className="badge bg-dark">{a.placa}</span></td>
-                    <td>{placasFijas.has(placaNorm(a.placa)) ? <span className="badge bg-primary">Fijo</span> : <span className="badge bg-secondary">Visitante</span>}</td>
-                    <td className="fw-semibold">{a.nombre_visitante || '—'}</td>
-                    <td>{a.destino || '—'}</td>
-                    <td>{fechaHora(a.fecha_ingreso)}</td>
-                  </tr>
-                ))}
+                {dentro.map(a => {
+                  const placaStr = a.vehiculo?.placa || ''
+                  const nombreVis = a.persona ? `${a.persona.primer_nombre || ''} ${a.persona.primer_apellido || ''}`.trim() : '—'
+                  return (
+                    <tr key={a._id}>
+                      <td><span className="badge bg-dark">{placaStr}</span></td>
+                      <td>{placasFijas.has(placaNorm(placaStr)) ? <span className="badge bg-primary">Fijo</span> : <span className="badge bg-secondary">Visitante</span>}</td>
+                      <td className="fw-semibold">{nombreVis}</td>
+                      <td>{a.apartamento_destino || '—'}</td>
+                      <td>{fechaHora(a.hora_entrada)}</td>
+                    </tr>
+                  )
+                })}
                 {!dentro.length && <tr><td colSpan="5" className="text-center py-4">{cargando ? 'Cargando...' : 'No hay vehículos dentro en este momento.'}</td></tr>}
               </tbody>
             </table>
@@ -1009,23 +1028,21 @@ export default function AdminPanel({ usuario: yo }) {
             </div>
             <div className="toolbar-actions d-flex gap-2 flex-wrap">
               <CampoBusqueda value={busquedaVehiculo} onChange={setBusquedaVehiculo} etiqueta="Buscar vehículo" ayuda="Por placa, propietario, destino o parqueadero" placeholder="Ej: ABC123" />
-              <button className="btn btn-success" onClick={crearVehiculo} disabled={!!errorParqueo}>+ Agregar Vehículo</button>
+              <button className="btn btn-success" onClick={crearVehiculo}>+ Agregar Vehículo</button>
             </div>
           </div>
-
-          {errorParqueo && <div className="alert alert-warning border-0">{errorParqueo}</div>}
 
           <div className="table-responsive">
             <table className="table table-hover align-middle mb-0">
               <thead><tr><th>Placa</th><th>Propietario</th><th>Destino</th><th>Parqueadero</th><th>Estado</th><th>En el conjunto</th><th className="text-end">Acciones</th></tr></thead>
               <tbody>
                 {vehiculosVisibles.map(v => (
-                  <tr key={v.id}>
+                  <tr key={v._id}>
                     <td><span className="badge bg-dark">{v.placa}</span></td>
-                    <td className="fw-semibold">{v.propietario}</td>
+                    <td className="fw-semibold">{v.propietario || '—'}</td>
                     <td>{v.destino || '—'}</td>
                     <td>{v.parqueadero || '—'}</td>
-                    <td><span className={`badge ${v.estado === 'inactivo' ? 'bg-secondary' : 'bg-success'}`}>{v.estado || 'activo'}</span></td>
+                    <td><span className={`badge ${v.activo === false ? 'bg-secondary' : 'bg-success'}`}>{v.activo === false ? 'inactivo' : 'activo'}</span></td>
                     <td>{placasDentro.has(placaNorm(v.placa)) ? <span className="badge bg-success">Dentro</span> : <span className="text-muted small">Fuera</span>}</td>
                     <td className="text-end">
                       <button className="btn btn-sm btn-outline-warning me-2" onClick={() => editarVehiculo(v)}>✏️ Editar</button>
@@ -1045,18 +1062,4 @@ export default function AdminPanel({ usuario: yo }) {
       {tab === 'chat' && <AdminChat />}
     </div>
   )
-}
-
-// Traduce los errores de Supabase a mensajes entendibles
-function mensajeBD(error, recurso) {
-  const texto = error.message || ''
-  if (error.code === '42P01' || error.code === 'PGRST205' || /relation .* does not exist|Could not find the table/i.test(texto)) {
-    return `La tabla "${recurso}" no existe todavía en Supabase. Ejecuta el archivo sql/admin_parqueaderos_y_turnos.sql en el SQL Editor de Supabase y pulsa Actualizar.`
-  }
-  if (error.code === '42703' || error.code === 'PGRST204' || /column .* does not exist|Could not find the .* column/i.test(texto)) {
-    return `Faltan columnas en la tabla "${recurso}". Ejecuta el archivo sql/admin_parqueaderos_y_turnos.sql en el SQL Editor de Supabase y pulsa Actualizar.`
-  }
-  if (error.code === '23505') return recurso === 'vehiculos_fijos' ? 'Ya existe un vehículo fijo con esa placa.' : `Ya existe un registro con ese nombre en "${recurso}".`
-  if (error.code === '23503') return `Este registro tiene datos asociados y no se puede eliminar.`
-  return texto
 }

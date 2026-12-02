@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { supabase } from '../../supabase/client'
+import { equiposApi } from '../../services/centralguardApi'
 import Swal from 'sweetalert2'
 
 const TIPOS = ['Radio de comunicación', 'Linterna', 'Uniforme', 'Bastón de seguridad', 'Chaleco reflectivo', 'Llaves', 'Dispositivo móvil']
-const ESTADOS = ['Nuevo', 'Bueno', 'Regular', 'Dañado']
+const ESTADOS = ['Nuevo', 'Bueno', 'Regular', 'Dañado', 'En Mantenimiento', 'De Baja']
 
-const nombreDe = (v) => `${v.nombre || ''} ${v.apellido || ''}`.trim() || v.usuario
-const hoy = () => new Date().toLocaleDateString('en-CA')
+const nombreDe = (v) => `${v?.nombre || ''} ${v?.apellido || ''}`.trim() || v?.correo || 'Sin nombre'
+const idDe = (ref) => (ref && typeof ref === 'object' ? ref._id : ref) || ''
 
-export default function SupervisorActivos({ vigilantes, usuario }) {
+export default function SupervisorActivos({ vigilantes = [], usuario }) {
   const [equipos, setEquipos] = useState([])
   const [cargando, setCargando] = useState(true)
   const [errorCarga, setErrorCarga] = useState('')
@@ -18,65 +18,79 @@ export default function SupervisorActivos({ vigilantes, usuario }) {
   const [codigo, setCodigo] = useState('')
   const [estado, setEstado] = useState('Nuevo')
   const [asignarA, setAsignarA] = useState('')
+  const [observaciones, setObservaciones] = useState('')
 
-  const [filtroVig, setFiltroVig] = useState('Todos') // 'Todos' | 'sin' | idusuario
+  const [filtroVig, setFiltroVig] = useState('Todos')
   const [busqueda, setBusqueda] = useState('')
 
   const supervisor = usuario?.nombre || 'Supervisor'
 
   const cargar = useCallback(async () => {
-    const { data, error } = await supabase.from('equipos').select('*').order('equipo', { ascending: true })
-    setErrorCarga(error ? error.message : '')
-    setEquipos(data || [])
-    setCargando(false)
+    try {
+      const data = await equiposApi.listar()
+      setErrorCarga('')
+      setEquipos(Array.isArray(data) ? data : [])
+    } catch (error) {
+      setErrorCarga(error.message)
+    } finally {
+      setCargando(false)
+    }
   }, [])
 
   useEffect(() => { cargar() }, [cargar])
 
   const agregar = async (e) => {
     e.preventDefault()
-    const vig = vigilantes.find(v => String(v.idusuario) === String(asignarA))
+    const vig = vigilantes.find(v => String(v._id) === String(asignarA))
 
     setGuardando(true)
-    const { error } = await supabase.from('equipos').insert([{
-      equipo: tipo,
-      codigo: codigo.trim() || null,
-      estado,
-      idusuario: vig ? vig.idusuario : null,
-      responsable: vig ? nombreDe(vig) : null,
-      fecha_entrega: vig ? hoy() : null,
-      asignado_por: vig ? supervisor : null
-    }])
-    setGuardando(false)
+    try {
+      await equiposApi.crear({
+        nombre_activo: tipo,
+        serial_unico: codigo.trim() || undefined,
+        estado,
+        observaciones: observaciones.trim(),
+        asignado_a: vig ? vig._id : null,
+        asignado_por: vig ? supervisor : null
+      })
 
-    if (error) return Swal.fire('Error', error.message, 'error')
-
-    setCodigo(''); setEstado('Nuevo'); setAsignarA('')
-    Swal.fire({ toast: true, position: 'top-end', icon: 'success', timer: 2000, showConfirmButton: false, title: 'Equipo agregado al inventario' })
-    cargar()
+      setCodigo(''); setEstado('Nuevo'); setAsignarA(''); setObservaciones('')
+      Swal.fire({ toast: true, position: 'top-end', icon: 'success', timer: 2000, showConfirmButton: false, title: 'Equipo agregado al inventario' })
+      cargar()
+    } catch (error) {
+      Swal.fire('Error', error.message, 'error')
+    } finally {
+      setGuardando(false)
+    }
   }
 
   const cambiarEstado = async (eq, nuevo) => {
-    const { error } = await supabase.from('equipos').update({ estado: nuevo }).eq('id', eq.id)
-    if (error) return Swal.fire('Error', error.message, 'error')
-    setEquipos(prev => prev.map(x => x.id === eq.id ? { ...x, estado: nuevo } : x))
+    try {
+      const actualizado = await equiposApi.actualizar(eq._id, { estado: nuevo })
+      setEquipos(prev => prev.map(x => x._id === eq._id ? actualizado : x))
+    } catch (error) {
+      Swal.fire('Error', error.message, 'error')
+    }
   }
 
   const reasignar = async (eq, idStr) => {
-    const vig = vigilantes.find(v => String(v.idusuario) === idStr)
+    const vig = vigilantes.find(v => String(v._id) === idStr)
     const cambios = vig
-      ? { idusuario: vig.idusuario, responsable: nombreDe(vig), fecha_entrega: hoy(), asignado_por: supervisor }
-      : { idusuario: null, responsable: null, fecha_entrega: null, asignado_por: null }
+      ? { asignado_a: vig._id, asignado_por: supervisor }
+      : { asignado_a: null, asignado_por: null }
 
-    const { error } = await supabase.from('equipos').update(cambios).eq('id', eq.id)
-    if (error) return Swal.fire('Error', error.message, 'error')
-    setEquipos(prev => prev.map(x => x.id === eq.id ? { ...x, ...cambios } : x))
+    try {
+      const actualizado = await equiposApi.actualizar(eq._id, cambios)
+      setEquipos(prev => prev.map(x => x._id === eq._id ? actualizado : x))
+    } catch (error) {
+      Swal.fire('Error', error.message, 'error')
+    }
   }
 
   const eliminar = async (eq) => {
     const r = await Swal.fire({
       title: '¿Eliminar del inventario?',
-      text: `Se eliminará "${eq.equipo}${eq.codigo ? ' ' + eq.codigo : ''}" permanentemente.`,
+      text: `Se eliminará "${eq.nombre_activo}${eq.serial_unico ? ' ' + eq.serial_unico : ''}" permanentemente.`,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonColor: '#d33',
@@ -84,22 +98,26 @@ export default function SupervisorActivos({ vigilantes, usuario }) {
       cancelButtonText: 'Cancelar'
     })
     if (!r.isConfirmed) return
-    const { error } = await supabase.from('equipos').delete().eq('id', eq.id)
-    if (error) return Swal.fire('Error', error.message, 'error')
-    setEquipos(prev => prev.filter(x => x.id !== eq.id))
+    try {
+      await equiposApi.eliminar(eq._id)
+      setEquipos(prev => prev.filter(x => x._id !== eq._id))
+    } catch (error) {
+      Swal.fire('Error', error.message, 'error')
+    }
   }
 
   const visibles = useMemo(() => {
     const q = busqueda.trim().toLowerCase()
     return equipos.filter(eq => {
+      const aid = idDe(eq.asignado_a)
       const vigOk = filtroVig === 'Todos'
-        || (filtroVig === 'sin' ? !eq.idusuario : String(eq.idusuario) === filtroVig)
-      const textoOk = !q || `${eq.equipo || ''} ${eq.codigo || ''}`.toLowerCase().includes(q)
+        || (filtroVig === 'sin' ? !aid : String(aid) === filtroVig)
+      const textoOk = !q || `${eq.nombre_activo || ''} ${eq.serial_unico || ''} ${eq.observaciones || ''}`.toLowerCase().includes(q)
       return vigOk && textoOk
     })
   }, [equipos, filtroVig, busqueda])
 
-  const asignados = equipos.filter(e => e.idusuario).length
+  const asignados = equipos.filter(e => idDe(e.asignado_a)).length
   const danados = equipos.filter(e => e.estado === 'Dañado').length
 
   return (
@@ -117,8 +135,8 @@ export default function SupervisorActivos({ vigilantes, usuario }) {
               </select>
             </div>
             <div className="col-md-3">
-              <label className="form-label fw-semibold">Código (opcional)</label>
-              <input className="form-control" placeholder="Ej: Radio #3" value={codigo} onChange={e => setCodigo(e.target.value)} />
+              <label className="form-label fw-semibold">Serial / Código (opcional)</label>
+              <input className="form-control" placeholder="Ej: RAD-003 (auto si vacío)" value={codigo} onChange={e => setCodigo(e.target.value)} />
             </div>
             <div className="col-md-2">
               <label className="form-label fw-semibold">Estado</label>
@@ -130,11 +148,15 @@ export default function SupervisorActivos({ vigilantes, usuario }) {
               <label className="form-label fw-semibold">Asignar a</label>
               <select className="form-select" value={asignarA} onChange={e => setAsignarA(e.target.value)}>
                 <option value="">Sin asignar (bodega)</option>
-                {vigilantes.map(v => <option key={v.idusuario} value={v.idusuario}>{nombreDe(v)}</option>)}
+                {vigilantes.map(v => <option key={v._id} value={v._id}>{nombreDe(v)}</option>)}
               </select>
             </div>
-            <div className="col-12 text-end">
-              <button type="submit" className="btn btn-primary px-4" disabled={guardando}>
+            <div className="col-md-9">
+              <label className="form-label fw-semibold">Observaciones (opcional)</label>
+              <input className="form-control" placeholder="Detalles adicionales del activo..." value={observaciones} onChange={e => setObservaciones(e.target.value)} />
+            </div>
+            <div className="col-md-3 d-flex align-items-end justify-content-end">
+              <button type="submit" className="btn btn-primary px-4 w-100" disabled={guardando}>
                 {guardando ? 'Guardando...' : 'Agregar equipo'}
               </button>
             </div>
@@ -154,12 +176,12 @@ export default function SupervisorActivos({ vigilantes, usuario }) {
             <select className="form-select form-select-sm" value={filtroVig} onChange={e => setFiltroVig(e.target.value)}>
               <option value="Todos">Todos</option>
               <option value="sin">Sin asignar (bodega)</option>
-              {vigilantes.map(v => <option key={v.idusuario} value={String(v.idusuario)}>{nombreDe(v)}</option>)}
+              {vigilantes.map(v => <option key={v._id} value={String(v._id)}>{nombreDe(v)}</option>)}
             </select>
           </div>
           <div>
             <label>Buscar</label>
-            <input className="form-control form-control-sm" placeholder="Equipo o código..." value={busqueda} onChange={e => setBusqueda(e.target.value)} />
+            <input className="form-control form-control-sm" placeholder="Equipo o serial..." value={busqueda} onChange={e => setBusqueda(e.target.value)} />
           </div>
           <div className="d-flex gap-2 align-items-end">
             <span className="badge bg-secondary">Total: {equipos.length}</span>
@@ -171,17 +193,18 @@ export default function SupervisorActivos({ vigilantes, usuario }) {
         <div className="table-responsive">
           <table className="table table-hover align-middle mb-0">
             <thead>
-              <tr><th>Equipo</th><th>Código</th><th>Estado</th><th>Asignado a</th><th>Entrega</th><th className="text-end">Acciones</th></tr>
+              <tr><th>Equipo</th><th>Serial</th><th>Estado</th><th>Asignado a</th><th>Entrega</th><th className="text-end">Acciones</th></tr>
             </thead>
             <tbody>
               {visibles.map(eq => {
-                const valorAsignado = eq.idusuario ? String(eq.idusuario) : ''
-                const enLista = vigilantes.some(v => String(v.idusuario) === valorAsignado)
+                const valorAsignado = String(idDe(eq.asignado_a) || '')
+                const enLista = vigilantes.some(v => String(v._id) === valorAsignado)
+                const nombreAsig = eq.asignado_a && typeof eq.asignado_a === 'object' ? nombreDe(eq.asignado_a) : ''
                 return (
-                  <tr key={eq.id}>
-                    <td className="fw-semibold">{eq.equipo}</td>
-                    <td>{eq.codigo || '—'}</td>
-                    <td style={{ minWidth: 120 }}>
+                  <tr key={eq._id}>
+                    <td className="fw-semibold">{eq.nombre_activo}</td>
+                    <td><code>{eq.serial_unico || '—'}</code></td>
+                    <td style={{ minWidth: 135 }}>
                       <select className="form-select form-select-sm" value={eq.estado || 'Bueno'} onChange={e => cambiarEstado(eq, e.target.value)}>
                         {ESTADOS.map(s => <option key={s} value={s}>{s}</option>)}
                       </select>
@@ -189,11 +212,11 @@ export default function SupervisorActivos({ vigilantes, usuario }) {
                     <td style={{ minWidth: 200 }}>
                       <select className="form-select form-select-sm" value={valorAsignado} onChange={e => reasignar(eq, e.target.value)}>
                         <option value="">Sin asignar (bodega)</option>
-                        {!enLista && valorAsignado && <option value={valorAsignado}>{eq.responsable || 'Usuario ' + valorAsignado}</option>}
-                        {vigilantes.map(v => <option key={v.idusuario} value={v.idusuario}>{nombreDe(v)}</option>)}
+                        {!enLista && valorAsignado && <option value={valorAsignado}>{nombreAsig || 'Usuario ' + valorAsignado}</option>}
+                        {vigilantes.map(v => <option key={v._id} value={v._id}>{nombreDe(v)}</option>)}
                       </select>
                     </td>
-                    <td>{String(eq.fecha_entrega || '—').slice(0, 10)}</td>
+                    <td>{eq.fecha_entrega ? String(eq.fecha_entrega).slice(0, 10) : '—'}</td>
                     <td className="text-end">
                       <button className="btn btn-sm btn-outline-danger" onClick={() => eliminar(eq)} title="Eliminar equipo">🗑️</button>
                     </td>

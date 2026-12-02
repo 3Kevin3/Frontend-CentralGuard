@@ -1,27 +1,31 @@
 import { useCallback, useEffect, useState } from 'react'
-import { supabase } from '../../supabase/client'
+import { equiposApi } from '../../services/centralguardApi'
 
 const claseEstado = (e) =>
   e === 'Dañado' ? 'bg-danger' : e === 'Regular' ? 'bg-warning text-dark' : 'bg-success'
 
 export default function MisEquipos({ usuario }) {
+  const idUsuario = usuario?._id || usuario?.idusuario
   const [equipos, setEquipos] = useState([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
 
   const cargar = useCallback(async () => {
-    const { data, error } = await supabase.from('equipos')
-      .select('*')
-      .eq('idusuario', usuario.idusuario)
-      .order('equipo', { ascending: true })
-    setError(error ? error.message : '')
-    setEquipos(data || [])
-    setCargando(false)
-  }, [usuario.idusuario])
+    if (!idUsuario) return
+    try {
+      const data = await equiposApi.listar({ asignado_a: idUsuario })
+      setError('')
+      setEquipos(Array.isArray(data) ? data : [])
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setCargando(false)
+    }
+  }, [idUsuario])
 
   useEffect(() => {
     cargar()
-    const t = setInterval(cargar, 15000) // se actualiza solo cuando el supervisor asigna algo
+    const t = setInterval(cargar, 15000)
     return () => clearInterval(t)
   }, [cargar])
 
@@ -41,15 +45,15 @@ export default function MisEquipos({ usuario }) {
       <div className="table-responsive">
         <table className="table table-hover align-middle mb-0">
           <thead>
-            <tr><th>Equipo</th><th>Código</th><th>Estado</th><th>Entregado el</th><th>Asignado por</th></tr>
+            <tr><th>Equipo</th><th>Serial / Código</th><th>Estado</th><th>Entregado el</th><th>Asignado por</th></tr>
           </thead>
           <tbody>
             {equipos.map(eq => (
-              <tr key={eq.id}>
-                <td className="fw-semibold">{eq.equipo}</td>
-                <td>{eq.codigo || '—'}</td>
+              <tr key={eq._id}>
+                <td className="fw-semibold">{eq.nombre_activo}</td>
+                <td><code>{eq.serial_unico || '—'}</code></td>
                 <td><span className={`badge ${claseEstado(eq.estado)}`}>{eq.estado || '—'}</span></td>
-                <td>{String(eq.fecha_entrega || '—').slice(0, 10)}</td>
+                <td>{eq.fecha_entrega ? String(eq.fecha_entrega).slice(0, 10) : '—'}</td>
                 <td>{eq.asignado_por || '—'}</td>
               </tr>
             ))}

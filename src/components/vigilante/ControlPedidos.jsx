@@ -1,60 +1,50 @@
-import { useEffect, useState } from 'react'
-import { supabase } from '../../supabase/client'
+import { useCallback, useEffect, useState } from 'react'
+import { pedidosApi } from '../../services/centralguardApi'
 import Swal from 'sweetalert2'
 
-export default function ControlPedidos({ usuario }) {
-  const idUsuario = usuario?.idusuario
+export default function ControlPedidos() {
   const [pedidos, setPedidos] = useState([])
   const [nombrePedido, setNombrePedido] = useState('')
   const [destinatario, setDestinatario] = useState('')
+  const [apartamento, setApartamento] = useState('')
   const [descripcion, setDescripcion] = useState('')
-  const [estado, setEstado] = useState('recibido')
+  const [estado, setEstado] = useState('Pendiente')
   const [editId, setEditId] = useState(null)
 
-  const cargarPedidos = async () => {
-    if (!idUsuario) return
-    const { data, error } = await supabase.from('pedidos').select('*')
-      .eq('idusuario', idUsuario)
-      .order('fecha_recepcion', { ascending: false })
-    if (!error) setPedidos(data || [])
-  }
+  const cargarPedidos = useCallback(async () => {
+    try {
+      const data = await pedidosApi.listar()
+      setPedidos(Array.isArray(data) ? data : [])
+    } catch {
+      // silencioso
+    }
+  }, [])
 
   useEffect(() => {
-    if (!idUsuario) return
     cargarPedidos()
-    // Se actualiza solo cuando el supervisor elimina o cambia un pedido
-    const canal = supabase.channel(`vig-pedidos-${idUsuario}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos' }, () => cargarPedidos())
-      .subscribe()
     const t = setInterval(cargarPedidos, 15000)
-    return () => { clearInterval(t); supabase.removeChannel(canal) }
-  }, [idUsuario])
+    return () => clearInterval(t)
+  }, [cargarPedidos])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     try {
+      const payload = {
+        nombre_pedido: nombrePedido.trim(),
+        nombre_destinatario: destinatario.trim(),
+        apartamento_destino: apartamento.trim(),
+        descripcion: descripcion.trim(),
+        estado
+      }
       if (editId) {
-        const { error } = await supabase.from('pedidos').update({
-          nombre_pedido: nombrePedido,
-          destinatario,
-          descripcion,
-          estado
-        }).eq('id', editId).eq('idusuario', idUsuario)
-        if (error) throw error
+        await pedidosApi.actualizar(editId, payload)
         Swal.fire('¡Actualizado!', 'El pedido fue modificado correctamente.', 'success')
         setEditId(null)
       } else {
-        const { error } = await supabase.from('pedidos').insert([{
-          nombre_pedido: nombrePedido,
-          destinatario,
-          descripcion,
-          estado,
-          idusuario: idUsuario
-        }])
-        if (error) throw error
+        await pedidosApi.crear(payload)
         Swal.fire('¡Registrado!', 'Pedido guardado en portería.', 'success')
       }
-      setNombrePedido(''); setDestinatario(''); setDescripcion(''); setEstado('recibido')
+      setNombrePedido(''); setDestinatario(''); setApartamento(''); setDescripcion(''); setEstado('Pendiente')
       cargarPedidos()
     } catch (err) {
       Swal.fire('Error', err.message, 'error')
@@ -62,11 +52,12 @@ export default function ControlPedidos({ usuario }) {
   }
 
   const prepararEdicion = (item) => {
-    setEditId(item.id)
+    setEditId(item._id)
     setNombrePedido(item.nombre_pedido || '')
-    setDestinatario(item.destinatario || '')
+    setDestinatario(item.nombre_destinatario || '')
+    setApartamento(item.apartamento_destino || '')
     setDescripcion(item.descripcion || '')
-    setEstado(item.estado || 'recibido')
+    setEstado(item.estado || 'Pendiente')
   }
 
   return (
@@ -82,19 +73,25 @@ export default function ControlPedidos({ usuario }) {
       </div>
 
       <form onSubmit={handleSubmit} className="row g-3 mb-4 p-3 bg-light rounded-3 border">
-        <div className="col-md-4">
-          <label className="form-label fw-semibold small">Nombre del Pedido (Empresa/Tipo):</label>
+        <div className="col-md-3">
+          <label className="form-label fw-semibold small">Pedido / Empresa:</label>
           <input className="form-control" value={nombrePedido} onChange={e => setNombrePedido(e.target.value)} placeholder="Ej: Rappi / Amazon" required />
         </div>
-        <div className="col-md-4">
-          <label className="form-label fw-semibold small">Nombre del Destinatario (Residente y Apto):</label>
-          <input className="form-control" value={destinatario} onChange={e => setDestinatario(e.target.value)} placeholder="Ej: Juan Pérez - Apto 302" required />
+        <div className="col-md-3">
+          <label className="form-label fw-semibold small">Destinatario:</label>
+          <input className="form-control" value={destinatario} onChange={e => setDestinatario(e.target.value)} placeholder="Ej: Juan Pérez" required />
         </div>
-        <div className="col-md-4">
+        <div className="col-md-3">
+          <label className="form-label fw-semibold small">Apartamento / Destino:</label>
+          <input className="form-control" value={apartamento} onChange={e => setApartamento(e.target.value)} placeholder="Ej: Torre 2 - Apto 302" required />
+        </div>
+        <div className="col-md-3">
           <label className="form-label fw-semibold small">Estado del Pedido:</label>
           <select className="form-select" value={estado} onChange={e => setEstado(e.target.value)}>
-            <option value="recibido">Recibido en portería</option>
-            <option value="entregado">Entregado a residente</option>
+            <option value="Pendiente">Recibido en portería</option>
+            <option value="Entregado">Entregado a residente</option>
+            <option value="Devuelto">Devuelto</option>
+            <option value="Cancelado">Cancelado</option>
           </select>
         </div>
         <div className="col-md-10">
@@ -114,6 +111,7 @@ export default function ControlPedidos({ usuario }) {
             <th>FECHA / HORA</th>
             <th>PEDIDO / EMPRESA</th>
             <th>DESTINATARIO</th>
+            <th>APTO</th>
             <th>DETALLES</th>
             <th>ESTADO</th>
             <th className="text-center">ACCIÓN</th>
@@ -122,17 +120,18 @@ export default function ControlPedidos({ usuario }) {
         <tbody>
           {pedidos.length === 0 ? (
             <tr>
-              <td colSpan="6" className="text-center py-4 text-muted">No hay pedidos registrados.</td>
+              <td colSpan="7" className="text-center py-4 text-muted">No hay pedidos registrados.</td>
             </tr>
           ) : (
             pedidos.map(p => (
-              <tr key={p.id}>
-                <td>{new Date(p.fecha_recepcion).toLocaleString()}</td>
+              <tr key={p._id}>
+                <td>{p.hora_llegada ? new Date(p.hora_llegada).toLocaleString() : '—'}</td>
                 <td><strong>{p.nombre_pedido}</strong></td>
-                <td>{p.destinatario}</td>
+                <td>{p.nombre_destinatario}</td>
+                <td><span className="badge bg-light text-dark border">{p.apartamento_destino}</span></td>
                 <td>{p.descripcion || '—'}</td>
                 <td>
-                  <span className={`badge ${p.estado === 'entregado' ? 'bg-success' : 'bg-primary'}`}>
+                  <span className={`badge ${p.estado === 'Entregado' ? 'bg-success' : p.estado === 'Pendiente' ? 'bg-primary' : 'bg-secondary'}`}>
                     {p.estado}
                   </span>
                 </td>

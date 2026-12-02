@@ -1,127 +1,170 @@
-import { useEffect, useMemo, useState } from 'react'
-import { supabase } from '../../supabase/client'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  parqueaderosApi,
+  personasApi,
+  registrosAccesoApi,
+  turnosApi,
+  vehiculosApi
+} from '../../services/centralguardApi'
 import Swal from 'sweetalert2'
 
+const TIPOS_PERSONA = ['visitante', 'residente', 'domiciliario', 'proveedor', 'empleado']
 const normalizarPlaca = (v) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
 const toast = (title) => Swal.fire({ toast: true, position: 'top-end', icon: 'success', title, timer: 2000, showConfirmButton: false })
 const hora = (f) => f ? new Date(f).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null
 
 export default function ControlAccesos({ usuario }) {
-  const idUsuario = usuario?.idusuario
+  const idUsuario = usuario?._id || usuario?.idusuario
   const [accesos, setAccesos] = useState([])
+  const [turnos, setTurnos] = useState([])
+  const [turnoId, setTurnoId] = useState('')
   const [nombre, setNombre] = useState('')
+  const [apellido, setApellido] = useState('')
+  const [documento, setDocumento] = useState('')
+  const [tipoPersona, setTipoPersona] = useState('visitante')
   const [destino, setDestino] = useState('')
   const [placa, setPlaca] = useState('')
   const [editId, setEditId] = useState(null)
   const [guardando, setGuardando] = useState(false)
 
-  // Parqueaderos
-  const [fijos, setFijos] = useState([])     // vehículos fijos activos
-  const [cupo, setCupo] = useState(null)     // límite de visitantes (null = sin límite)
-  const [dentro, setDentro] = useState([])   // vehículos que están dentro ahora (de todos los vigilantes)
+  const [fijos, setFijos] = useState([])
+  const [cupo, setCupo] = useState(null)
+  const [dentro, setDentro] = useState([])
 
-  const cargarAccesos = async () => {
-    if (!idUsuario) return
-    const { data } = await supabase.from('accesos').select('*')
-      .eq('idusuario', idUsuario)
-      .order('id', { ascending: false })
-    setAccesos(data || [])
-  }
+  const recargar = useCallback(async () => {
+    try {
+      const [regData, fData, cfgData, tData] = await Promise.all([
+        registrosAccesoApi.listar(),
+        vehiculosApi.listar({ es_fijo: 'true', activo: 'true' }),
+        parqueaderosApi.getConfig(),
+        turnosApi.listar({ empleado: idUsuario })
+      ])
+      const listaReg = Array.isArray(regData) ? regData : []
+      setAccesos(listaReg)
+      setDentro(listaReg.filter(a => a.vehiculo && normalizarPlaca(a.vehiculo.placa) && !a.hora_salida))
+      setFijos(Array.isArray(fData) ? fData : [])
+      setCupo(cfgData?.cupo_visitantes ?? null)
 
-  // Si las tablas nuevas aún no existen, simplemente no hay límite ni vehículos fijos
-  const cargarParqueadero = async () => {
-    const [f, c, d] = await Promise.all([
-      supabase.from('vehiculos_fijos').select('placa, propietario, destino, parqueadero, estado'),
-      supabase.from('parqueaderos_config').select('cupo_visitantes').eq('id', 1).maybeSingle(),
-      supabase.from('accesos').select('*').is('fecha_salida', null)
-    ])
-    setFijos((f.data || []).filter(x => x.estado !== 'inactivo'))
-    setCupo(c.data?.cupo_visitantes ?? null)
-    setDentro((d.data || []).filter(a => normalizarPlaca(a.placa)))
-  }
-
-  const recargar = async () => { await Promise.all([cargarAccesos(), cargarParqueadero()]) }
+      const listaTurnos = Array.isArray(tData) ? tData : []
+      setTurnos(listaTurnos)
+      setTurnoId(prev => {
+        if (prev && listaTurnos.some(t => t._id === prev)) return prev
+        const activo = listaTurnos.find(t => ['aceptado', 'activo', 'programado'].includes(t.estado)) || listaTurnos[0]
+        return activo?._id || ''
+      })
+    } catch {
+      // silencioso en recarga
+    }
+  }, [idUsuario])
 
   useEffect(() => {
     recargar()
-    // Mantiene al día quién está dentro cuando otro vigilante o el supervisor registra ingresos/salidas
-    const canal = supabase.channel(`vig-accesos-${idUsuario}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'accesos' }, () => recargar())
-      .subscribe()
     const t = setInterval(recargar, 15000)
-    return () => { clearInterval(t); supabase.removeChannel(canal) }
-  }, [idUsuario])
+    return () => clearInterval(t)
+  }, [recargar])
 
   const fijasMap = useMemo(() => new Map(fijos.map(f => [normalizarPlaca(f.placa), f])), [fijos])
-  const ocupados = dentro.filter(a => !fijasMap.has(normalizarPlaca(a.placa))).length
+  const ocupados = dentro.filter(a => !fijasMap.has(normalizarPlaca(a.vehiculo?.placa))).length
   const disponibles = cupo === null ? null : Math.max(cupo - ocupados, 0)
   const lleno = cupo !== null && ocupados >= cupo
   const placaFija = fijasMap.get(normalizarPlaca(placa))
 
-  // Mis registros + los vehículos que siguen adentro aunque los haya registrado otro vigilante
-  const lista = useMemo(() => {
-    const m = new Map(accesos.map(a => [a.id, a]))
-    dentro.forEach(a => { if (!m.has(a.id)) m.set(a.id, a) })
-    return [...m.values()].sort((a, b) => b.id - a.id)
-  }, [accesos, dentro])
-
-  // Si la placa es de un vehículo fijo, se completan los datos del propietario
   useEffect(() => {
     if (placaFija && !editId) {
-      setNombre(n => n || placaFija.propietario || '')
+      const partes = String(placaFija.propietario || '').trim().split(/\s+/)
+      setNombre(n => n || partes[0] || '')
+      setApellido(ap => ap || partes.slice(1).join(' ') || 'Propietario')
       setDestino(d => d || placaFija.destino || '')
+      setTipoPersona('residente')
     }
-  }, [placaFija?.placa])
+  }, [placaFija, editId])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (!editId && !turnoId) {
+      return Swal.fire('Sin turno', 'Necesitas tener un turno asignado para registrar accesos.', 'warning')
+    }
     const placaNorm = normalizarPlaca(placa)
 
-    if (placaNorm) {
-      // Se consulta de nuevo la base de datos: otro vigilante o el supervisor pudo haberlo ingresado hace un momento
-      const { data: frescos } = await supabase.from('accesos').select('id, placa').is('fecha_salida', null)
-      const adentroAhora = (frescos || []).filter(a => normalizarPlaca(a.placa))
-      if (adentroAhora.some(a => normalizarPlaca(a.placa) === placaNorm && a.id !== editId)) {
-        await cargarParqueadero()
-        return Swal.fire('Vehículo ya está dentro', `La placa ${placaNorm} ya figura dentro del conjunto. No se puede ingresar de nuevo hasta registrar su salida.`, 'warning')
-      }
-      if (!editId && !placaFija) {
-        const ocupadosAhora = adentroAhora.filter(a => !fijasMap.has(normalizarPlaca(a.placa))).length
-        if (cupo !== null && ocupadosAhora >= cupo) {
-          await cargarParqueadero()
-          return Swal.fire('Parqueaderos llenos', `El límite de parqueaderos para visitantes es ${cupo} y todos están ocupados. Registra la salida de un vehículo antes de dejar ingresar otro.`, 'warning')
+    setGuardando(true)
+    try {
+      if (placaNorm) {
+        const frescos = await registrosAccesoApi.listar({ en_predio: 'true' })
+        const adentroAhora = (Array.isArray(frescos) ? frescos : []).filter(a => a.vehiculo && normalizarPlaca(a.vehiculo.placa))
+        if (adentroAhora.some(a => normalizarPlaca(a.vehiculo.placa) === placaNorm && a._id !== editId)) {
+          await recargar()
+          return Swal.fire('Vehículo ya está dentro', `La placa ${placaNorm} ya figura dentro del conjunto. No se puede ingresar de nuevo hasta registrar su salida.`, 'warning')
+        }
+        if (!editId && !placaFija) {
+          const ocupadosAhora = adentroAhora.filter(a => !fijasMap.has(normalizarPlaca(a.vehiculo.placa))).length
+          if (cupo !== null && ocupadosAhora >= cupo) {
+            await recargar()
+            return Swal.fire('Parqueaderos llenos', `El límite de parqueaderos para visitantes es ${cupo} y todos están ocupados. Registra la salida de un vehículo antes de dejar ingresar otro.`, 'warning')
+          }
         }
       }
-    }
 
-    const datos = { nombre_visitante: nombre, destino, placa: placa.trim() ? placa.trim().toUpperCase() : null }
-    setGuardando(true)
+      let vehiculoId = null
+      if (placaNorm) {
+        const vehsFound = await vehiculosApi.listar({ placa: placaNorm })
+        const exacto = (Array.isArray(vehsFound) ? vehsFound : []).find(v => normalizarPlaca(v.placa) === placaNorm)
+        if (exacto) {
+          vehiculoId = exacto._id
+        } else {
+          const creadoV = await vehiculosApi.crear({ placa: placaNorm, tipo: 'automóvil' })
+          vehiculoId = creadoV._id
+        }
+      }
 
-    if (editId) {
-      const { error } = await supabase.from('accesos').update(datos).eq('id', editId).eq('idusuario', idUsuario)
+      if (editId) {
+        await registrosAccesoApi.actualizar(editId, {
+          apartamento_destino: destino.trim(),
+          vehiculo: vehiculoId
+        })
+        Swal.fire({ icon: 'success', title: '¡Actualizado!', text: 'Acceso modificado', timer: 1500, showConfirmButton: false })
+        setEditId(null)
+      } else {
+        const docNum = documento.trim() || `VIS-${Date.now()}`
+        const personasFound = await personasApi.listar({ documento: docNum })
+        let personaId = personasFound?.[0]?._id
+        if (!personaId) {
+          const creadaP = await personasApi.crear({
+            primer_nombre: nombre.trim(),
+            primer_apellido: apellido.trim() || 'Visitante',
+            documento: { tipo: 'CC', numero: docNum },
+            tipo_persona: tipoPersona
+          })
+          personaId = creadaP._id
+        }
+
+        await registrosAccesoApi.crear({
+          turno: turnoId,
+          persona: personaId,
+          vehiculo: vehiculoId,
+          apartamento_destino: destino.trim()
+        })
+
+        Swal.fire({
+          icon: 'success',
+          title: '¡Ingreso Autorizado!',
+          text: placaFija ? `Vehículo fijo de ${placaFija.propietario}` : 'Visitante registrado en portería',
+          timer: 1500, showConfirmButton: false
+        })
+      }
+      setNombre(''); setApellido(''); setDocumento(''); setTipoPersona('visitante'); setDestino(''); setPlaca('')
+      await recargar()
+    } catch (err) {
+      Swal.fire('Error', err.message, 'error')
+    } finally {
       setGuardando(false)
-      if (error) return Swal.fire(error.code === '23505' ? 'Vehículo ya está dentro' : 'Error', error.code === '23505' ? 'Esa placa ya figura dentro del conjunto.' : error.message, error.code === '23505' ? 'warning' : 'error')
-      Swal.fire({ icon: 'success', title: '¡Actualizado!', text: 'Acceso modificado', timer: 1500, showConfirmButton: false })
-      setEditId(null)
-    } else {
-      const { error } = await supabase.from('accesos').insert([{ ...datos, idusuario: idUsuario }])
-      setGuardando(false)
-      if (error) return Swal.fire(error.code === '23505' ? 'Vehículo ya está dentro' : 'Error', error.code === '23505' ? 'Esa placa ya figura dentro del conjunto.' : error.message, error.code === '23505' ? 'warning' : 'error')
-      Swal.fire({
-        icon: 'success',
-        title: '¡Ingreso Autorizado!',
-        text: placaFija ? `Vehículo fijo de ${placaFija.propietario}` : 'Visitante registrado en portería',
-        timer: 1500, showConfirmButton: false
-      })
     }
-    setNombre(''); setDestino(''); setPlaca('')
-    await recargar()
   }
 
   const registrarSalida = async (a) => {
+    const visitanteNom = a.persona ? `${a.persona.primer_nombre || ''} ${a.persona.primer_apellido || ''}`.trim() : 'Visitante'
     const r = await Swal.fire({
       title: '¿Registrar salida?',
-      text: `Sale el vehículo ${a.placa} (${a.nombre_visitante}).`,
+      text: `Sale ${a.vehiculo?.placa ? `el vehículo ${a.vehiculo.placa}` : visitanteNom} (${visitanteNom}).`,
       icon: 'question',
       showCancelButton: true,
       confirmButtonText: 'Sí, registrar salida',
@@ -129,23 +172,23 @@ export default function ControlAccesos({ usuario }) {
     })
     if (!r.isConfirmed) return
 
-    const { data, error } = await supabase.from('accesos')
-      .update({ fecha_salida: new Date().toISOString() })
-      .eq('id', a.id).is('fecha_salida', null).select()
-    if (error) return Swal.fire('Error', error.message, 'error')
-    if (!data || data.length === 0) {
+    try {
+      await registrosAccesoApi.registrarSalida(a._id)
+      toast('Salida registrada')
       await recargar()
-      return Swal.fire('Ya estaba registrada', 'La salida de este vehículo ya fue registrada.', 'info')
+    } catch (err) {
+      Swal.fire('Error', err.message, 'error')
     }
-    toast('Salida registrada')
-    await recargar()
   }
 
   const prepararEdicion = (item) => {
-    setEditId(item.id)
-    setNombre(item.nombre_visitante)
-    setDestino(item.destino)
-    setPlaca(item.placa || '')
+    setEditId(item._id)
+    setNombre(item.persona?.primer_nombre || '')
+    setApellido(item.persona?.primer_apellido || '')
+    setDocumento(item.persona?.documento?.numero || '')
+    setTipoPersona(item.persona?.tipo_persona || 'visitante')
+    setDestino(item.apartamento_destino || '')
+    setPlaca(item.vehiculo?.placa || '')
   }
 
   const claseCupo = lleno ? 'alert-danger' : (disponibles !== null && disponibles <= 2) ? 'alert-warning' : 'alert-success'
@@ -184,26 +227,44 @@ export default function ControlAccesos({ usuario }) {
             {editId ? 'Editar Registro de Visitante' : 'Registrar Ingreso de Visitante / Vehículo'}
           </h6>
           <form onSubmit={handleSubmit} className="row g-3">
-            <div className="col-md-4">
-              <label className="form-label fw-semibold small text-secondary">Nombre del Visitante</label>
-              <div className="input-group">
-                <span className="input-group-text bg-light border-end-0 text-muted"><i className="bi bi-person-badge-fill"></i></span>
-                <input className="form-control bg-light border-start-0 ps-0" placeholder="Nombre completo" value={nombre} onChange={e => setNombre(e.target.value)} required />
+            {!editId && (
+              <div className="col-md-3">
+                <label className="form-label fw-semibold small text-secondary">Turno activo</label>
+                <select className="form-select bg-light" value={turnoId} onChange={e => setTurnoId(e.target.value)} required>
+                  <option value="">Selecciona turno...</option>
+                  {turnos.map(t => (
+                    <option key={t._id} value={t._id}>
+                      {String(t.fecha || '').slice(0, 10)} · {t.puesto_vigilancia?.nombre_identificador || 'Puesto'} ({t.estado})
+                    </option>
+                  ))}
+                </select>
               </div>
+            )}
+            <div className="col-md-3">
+              <label className="form-label fw-semibold small text-secondary">Nombre</label>
+              <input className="form-control bg-light" placeholder="Primer nombre" value={nombre} onChange={e => setNombre(e.target.value)} required disabled={!!editId} />
+            </div>
+            <div className="col-md-3">
+              <label className="form-label fw-semibold small text-secondary">Apellido</label>
+              <input className="form-control bg-light" placeholder="Primer apellido" value={apellido} onChange={e => setApellido(e.target.value)} required disabled={!!editId} />
+            </div>
+            <div className="col-md-3">
+              <label className="form-label fw-semibold small text-secondary">Documento</label>
+              <input className="form-control bg-light" placeholder="N° documento" value={documento} onChange={e => setDocumento(e.target.value)} required disabled={!!editId} />
+            </div>
+            <div className="col-md-3">
+              <label className="form-label fw-semibold small text-secondary">Tipo de persona</label>
+              <select className="form-select bg-light text-capitalize" value={tipoPersona} onChange={e => setTipoPersona(e.target.value)} disabled={!!editId}>
+                {TIPOS_PERSONA.map(tp => <option key={tp} value={tp}>{tp}</option>)}
+              </select>
             </div>
             <div className="col-md-3">
               <label className="form-label fw-semibold small text-secondary">Destino / Apto</label>
-              <div className="input-group">
-                <span className="input-group-text bg-light border-end-0 text-muted"><i className="bi bi-house-door-fill"></i></span>
-                <input className="form-control bg-light border-start-0 ps-0" placeholder="Ej: Apto 501" value={destino} onChange={e => setDestino(e.target.value)} required />
-              </div>
+              <input className="form-control bg-light" placeholder="Ej: Apto 501" value={destino} onChange={e => setDestino(e.target.value)} required />
             </div>
             <div className="col-md-3">
               <label className="form-label fw-semibold small text-secondary">Placa (Opcional)</label>
-              <div className="input-group">
-                <span className="input-group-text bg-light border-end-0 text-muted"><i className="bi bi-card-heading"></i></span>
-                <input className="form-control bg-light border-start-0 ps-0" placeholder="Ej: ABC-123" value={placa} onChange={e => setPlaca(e.target.value)} />
-              </div>
+              <input className="form-control bg-light" placeholder="Ej: ABC123" value={placa} onChange={e => setPlaca(e.target.value)} />
               {placaFija && !editId && (
                 <small className="text-success fw-semibold">
                   <i className="bi bi-patch-check-fill me-1"></i>
@@ -211,11 +272,16 @@ export default function ControlAccesos({ usuario }) {
                 </small>
               )}
             </div>
-            <div className="col-md-2 d-flex align-items-end">
+            <div className="col-md-3 d-flex align-items-end gap-2">
               <button className={`btn w-100 py-2 fw-bold rounded-3 shadow-sm ${editId ? 'btn-warning text-dark' : 'btn-success'}`} disabled={guardando}>
                 <i className={`bi ${editId ? 'bi-save' : 'bi-arrow-right-circle-fill'} me-2`}></i>
                 {guardando ? '...' : editId ? 'Guardar' : 'Ingresar'}
               </button>
+              {editId && (
+                <button type="button" className="btn btn-outline-secondary py-2" onClick={() => { setEditId(null); setNombre(''); setApellido(''); setDocumento(''); setDestino(''); setPlaca('') }}>
+                  Cancelar
+                </button>
+              )}
             </div>
           </form>
         </div>
@@ -235,7 +301,7 @@ export default function ControlAccesos({ usuario }) {
               </tr>
             </thead>
             <tbody className="border-0">
-              {lista.length === 0 ? (
+              {accesos.length === 0 ? (
                 <tr>
                   <td colSpan="6" className="text-center py-5 text-muted">
                     <i className="bi bi-shield-slash fs-1 d-block mb-2 text-opacity-50"></i>
@@ -243,29 +309,31 @@ export default function ControlAccesos({ usuario }) {
                   </td>
                 </tr>
               ) : (
-                lista.map(a => {
-                  const tieneVehiculo = !!normalizarPlaca(a.placa)
-                  const adentro = tieneVehiculo && !a.fecha_salida
-                  const esFijo = tieneVehiculo && fijasMap.has(normalizarPlaca(a.placa))
-                  const esMio = String(a.idusuario) === String(idUsuario)
+                accesos.map(a => {
+                  const placaStr = a.vehiculo?.placa || ''
+                  const tieneVehiculo = !!normalizarPlaca(placaStr)
+                  const adentro = !a.hora_salida
+                  const esFijo = tieneVehiculo && fijasMap.has(normalizarPlaca(placaStr))
+                  const nombreVis = a.persona ? `${a.persona.primer_nombre || ''} ${a.persona.primer_apellido || ''}`.trim() : '—'
                   return (
-                    <tr key={a.id}>
+                    <tr key={a._id}>
                       <td className="ps-4 fw-medium text-dark">
                         <i className="bi bi-clock-history me-2 text-success"></i>
-                        {hora(a.fecha_ingreso) || 'Reciente'}
+                        {hora(a.hora_entrada) || 'Reciente'}
                       </td>
-                      <td className="fw-bold text-dark">{a.nombre_visitante}</td>
-                      <td><span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-20 px-3 py-2 rounded-3">{a.destino}</span></td>
+                      <td className="fw-bold text-dark">
+                        {nombreVis}
+                        {a.persona?.documento?.numero && <small className="d-block text-muted fw-normal">Doc: {a.persona.documento.numero}</small>}
+                      </td>
+                      <td><span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-20 px-3 py-2 rounded-3">{a.apartamento_destino}</span></td>
                       <td>
-                        {tieneVehiculo ? <span className="badge bg-dark px-3 py-2">{a.placa}</span> : <span className="text-muted small">Peatonal</span>}
+                        {tieneVehiculo ? <span className="badge bg-dark px-3 py-2">{placaStr}</span> : <span className="text-muted small">Peatonal</span>}
                         {esFijo && <span className="badge bg-primary ms-2">Fijo</span>}
                       </td>
                       <td>
-                        {tieneVehiculo
-                          ? (adentro
-                              ? <span className="badge bg-success">Dentro</span>
-                              : <span className="badge bg-secondary">Salió {hora(a.fecha_salida)}</span>)
-                          : <span className="text-muted small">—</span>}
+                        {adentro
+                          ? <span className="badge bg-success">Dentro</span>
+                          : <span className="badge bg-secondary">Salió {hora(a.hora_salida)}</span>}
                       </td>
                       <td className="text-center">
                         {adentro && (
@@ -273,11 +341,9 @@ export default function ControlAccesos({ usuario }) {
                             <i className="bi bi-box-arrow-right me-1"></i> Salida
                           </button>
                         )}
-                        {esMio && (
-                          <button className="btn btn-sm btn-outline-warning rounded-3 px-3 shadow-sm" onClick={() => prepararEdicion(a)}>
-                            <i className="bi bi-pencil-square me-1"></i> Editar
-                          </button>
-                        )}
+                        <button className="btn btn-sm btn-outline-warning rounded-3 px-3 shadow-sm" onClick={() => prepararEdicion(a)}>
+                          <i className="bi bi-pencil-square me-1"></i> Editar
+                        </button>
                       </td>
                     </tr>
                   )

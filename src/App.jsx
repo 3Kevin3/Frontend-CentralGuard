@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { supabase } from './supabase/client'
+import { authApi } from './services/centralguardApi'
+import { clearSession, getStoredUser, getToken, setSession } from './services/api'
 import Swal from 'sweetalert2'
 import './App.css'
 import Navbar from './components/Navbar'
@@ -51,12 +52,23 @@ function App() {
 
   useEffect(() => {
     try {
-      localStorage.removeItem('centralguard_user') // sesión antigua guardada por versiones anteriores
-      const savedUser = sessionStorage.getItem('centralguard_user')
-      if (savedUser) setUsuarioLogueado(JSON.parse(savedUser))
+      const savedUser = getStoredUser()
+      const token = getToken()
+      if (savedUser && token) {
+        setUsuarioLogueado(savedUser)
+      } else {
+        clearSession()
+      }
     } catch {
-      sessionStorage.removeItem('centralguard_user')
+      clearSession()
     }
+
+    const onUnauthorized = () => {
+      clearSession()
+      setUsuarioLogueado(null)
+    }
+    window.addEventListener('centralguard-unauthorized', onUnauthorized)
+    return () => window.removeEventListener('centralguard-unauthorized', onUnauthorized)
   }, [])
 
   // Aplica el tema de color según el rol (ver src/roles-theme.css)
@@ -88,70 +100,44 @@ function App() {
     e.preventDefault()
     setCargando(true)
     try {
-      const usuario = emailInput.trim().toLowerCase()
+      const correo = emailInput.trim().toLowerCase()
+      const res = await authApi.login(correo, passwordInput)
+      const u = res?.usuario
+      if (!res?.token || !u) throw new Error('Respuesta inválida del servidor.')
 
-      // 1. La base de datos valida la contraseña (hash) con la función
-      const { data: loginOk, error: loginError } = await supabase.rpc('fn_validar_login', {
-        p_usuario: usuario,
-        p_contrasena: passwordInput
-      })
-
-      if (loginError) throw loginError
-      if (!loginOk) throw new Error('Usuario o contraseña incorrectos.')
-
-      // 2. Login válido: traemos los datos SIN la contraseña
-      const { data: usuariosData, error: usuarioError } = await supabase
-        .from('usuarios')
-        .select('idusuario, idroles, usuario, nombre, apellido, estado_registro')
-        .eq('usuario', usuario)
-
-      if (usuarioError) throw usuarioError
-      if (!usuariosData || usuariosData.length === 0) {
-        throw new Error('El usuario o correo ingresado no existe.')
+      const uid = u._id || u.id
+      const userData = {
+        _id: uid,
+        id: uid,
+        idusuario: uid,
+        email: u.correo,
+        correo: u.correo,
+        nombre: `${u.nombre || ''} ${u.apellido || ''}`.trim() || 'Usuario',
+        rol: normalizeRole(u.rol),
+        rolBackend: u.rol
       }
 
-      const data = usuariosData[0]
-
-      // 3. El administrador debe haber aceptado el registro
-      if (data.estado_registro === 'pendiente') {
+      setSession(res.token, userData)
+      guardarSesion(userData)
+    } catch (error) {
+      const msg = error.message || 'Error al conectar con el servidor.'
+      if (/revisión|pendiente/i.test(msg)) {
         Swal.fire({
           title: 'Cuenta en revisión',
-          text: 'Necesitas ser aceptado por el administrador para iniciar sesión. Vuelve a intentarlo cuando tu registro sea aprobado.',
+          text: msg,
           icon: 'info',
           confirmButtonColor: '#0d6efd'
         })
-        return
-      }
-      if (data.estado_registro === 'rechazado') {
+      } else if (/rechazado/i.test(msg)) {
         Swal.fire({
           title: 'Registro rechazado',
-          text: 'El administrador no aprobó tu registro. Comunícate con él si crees que es un error.',
+          text: msg,
           icon: 'error',
           confirmButtonColor: '#0d6efd'
         })
-        return
+      } else {
+        Swal.fire('Acceso denegado', msg, 'error')
       }
-
-      let nombreRol = String(data.idroles)
-      if (data.idroles != null) {
-        const { data: rolesData } = await supabase
-          .from('roles')
-          .select('*')
-          .eq('idroles', data.idroles)
-
-        if (rolesData && rolesData.length > 0) {
-          nombreRol = rolesData[0]?.nombre_rol || rolesData[0]?.nombre || String(data.idroles)
-        }
-      }
-
-      guardarSesion({
-        idusuario: data.idusuario,
-        email: data.usuario,
-        nombre: `${data.nombre || ''} ${data.apellido || ''}`.trim() || 'Usuario',
-        rol: normalizeRole(nombreRol)
-      })
-    } catch (error) {
-      Swal.fire('Acceso denegado', error.message || 'Error al conectar con Supabase.', 'error')
     } finally { setCargando(false) }
   }
 
@@ -159,26 +145,20 @@ function App() {
     e.preventDefault()
     setCargando(true)
     try {
-      let idRolAsignado = 3
+      let rolAsignado = 'vigilante'
       const correoLwr = regCorreo.trim().toLowerCase()
-      if (correoLwr.includes('admin')) idRolAsignado = 1
-      else if (correoLwr.includes('supervisor')) idRolAsignado = 2
+      if (correoLwr.includes('admin')) rolAsignado = 'administrador'
+      else if (correoLwr.includes('supervisor')) rolAsignado = 'supervisor'
 
-      const { error } = await supabase.from('usuarios').insert([{
-        idroles: idRolAsignado,
-        usuario: correoLwr,
-        contrasena: regPassword,
+      await authApi.register({
         nombre: regNombre.trim(),
         apellido: regApellido.trim(),
+        documento: { tipo: 'CC', numero: regDocumento.trim() },
+        correo: correoLwr,
+        contrasenia: regPassword,
+        rol: rolAsignado,
         estado_registro: 'pendiente'
-      }])
-
-      if (error) {
-        if (error.code === '23505') {
-          throw new Error('El correo o usuario ingresado ya se encuentra registrado. Intenta iniciar sesión o usa otro correo.')
-        }
-        throw error
-      }
+      })
 
       setMostrarModalRegistro(false)
       setRegNombre(''); setRegApellido(''); setRegDocumento(''); setRegCorreo(''); setRegPassword('')
@@ -202,16 +182,13 @@ function App() {
     }
     setCargando(true)
     try {
-      const usuario = recUsuario.trim().toLowerCase()
-      const { data: ok, error } = await supabase.rpc('fn_restablecer_contrasena', {
-        p_usuario: usuario,
-        p_nombre: recNombre.trim(),
-        p_apellido: recApellido.trim(),
-        p_nueva: recNueva
+      const correo = recUsuario.trim().toLowerCase()
+      await authApi.recuperar({
+        correo,
+        nombre: recNombre.trim(),
+        apellido: recApellido.trim(),
+        nueva_contrasenia: recNueva
       })
-
-      if (error) throw error
-      if (!ok) throw new Error('Los datos no coinciden con ninguna cuenta registrada.')
 
       Swal.fire({
         title: '¡Contraseña actualizada!',
@@ -222,31 +199,31 @@ function App() {
 
       setMostrarModalRecuperar(false)
       setRecUsuario(''); setRecNombre(''); setRecApellido(''); setRecNueva(''); setRecConfirmar('')
-      setEmailInput(usuario)
+      setEmailInput(correo)
       setPasswordInput('')
       setMostrarModalLogin(true)
     } catch (error) {
-      Swal.fire('No se pudo restablecer', error.message || 'Error al conectar con Supabase.', 'error')
+      Swal.fire('No se pudo restablecer', error.message || 'Error al conectar con el servidor.', 'error')
     } finally { setCargando(false) }
   }
 
   const handleLogout = async () => {
-  const r = await Swal.fire({
-    title: '¿Cerrar sesión?',
-    text: 'Tendrás que iniciar sesión de nuevo para volver a entrar.',
-    icon: 'question',
-    showCancelButton: true,
-    confirmButtonColor: '#d33',
-    confirmButtonText: 'Sí, cerrar sesión',
-    cancelButtonText: 'Cancelar'
-  })
-  if (!r.isConfirmed) return
+    const r = await Swal.fire({
+      title: '¿Cerrar sesión?',
+      text: 'Tendrás que iniciar sesión de nuevo para volver a entrar.',
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonColor: '#d33',
+      confirmButtonText: 'Sí, cerrar sesión',
+      cancelButtonText: 'Cancelar'
+    })
+    if (!r.isConfirmed) return
 
-  setUsuarioLogueado(null)
-  sessionStorage.removeItem('centralguard_user')
-  setEmailInput('')
-  setPasswordInput('')
-}
+    clearSession()
+    setUsuarioLogueado(null)
+    setEmailInput('')
+    setPasswordInput('')
+  }
 
   if (usuarioLogueado) {
     const rol = normalizeRole(usuarioLogueado.rol)
@@ -459,7 +436,7 @@ function App() {
                 <div className="col-md-6">
                   <span className="badge bg-danger text-white fw-bold px-3 py-2 mb-2">ALERTAS E INFORMES</span>
                   <h2 className="fw-black text-white display-6">Supervisión en tiempo real para Administradores</h2>
-                  <p className="text-white text-opacity-65">CentralGuard conecta a vigilantes, supervisores y administradores en una única interfaz con roles bien definidos y respaldada por Supabase.</p>
+                  <p className="text-white text-opacity-65">CentralGuard conecta a vigilantes, supervisores y administradores en una única interfaz con roles bien definidos y respaldada por MongoDB Atlas.</p>
                   <ul className="list-unstyled">
                     <li className="mb-2 text-white text-opacity-85"><i className="bi bi-check-circle-fill text-success me-2"></i> Control total de acceso según el rol.</li>
                     <li className="mb-2 text-white text-opacity-85"><i className="bi bi-check-circle-fill text-success me-2"></i> Generación instantánea de historiales de rondas.</li>

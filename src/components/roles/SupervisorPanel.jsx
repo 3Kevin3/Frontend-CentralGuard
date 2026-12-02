@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react'
 import DataTable from 'react-data-table-component'
-import { supabase } from '../../supabase/client'
+import {
+  conjuntosApi,
+  mensajesApi,
+  novedadesApi,
+  puestosApi,
+  rondasApi,
+  turnosApi,
+  usersApi
+} from '../../services/centralguardApi'
 import Swal from 'sweetalert2'
 import './SupervisorPanel.css'
 import ModalProgramarTurno from './ModalProgramarTurno'
@@ -10,16 +18,18 @@ import SupervisorObjetosPerdidos from './SupervisorObjetosPerdidos'
 import SupervisorPedidos from './SupervisorPedidos'
 import SupervisorVehiculos from './SupervisorVehiculos'
 
-// Estado de cada turno (lo avanzan el vigilante y el administrador)
 const ESTADO_TURNO = {
   programado: { texto: 'Programado', clase: 'bg-primary' },
+  activo: { texto: 'En curso', clase: 'bg-info text-dark' },
   aceptado: { texto: 'En curso', clase: 'bg-info text-dark' },
   terminado: { texto: 'Terminado', clase: 'bg-success' },
-  cerrado: { texto: 'Cerrado', clase: 'bg-secondary' }
+  finalizado: { texto: 'Terminado', clase: 'bg-success' },
+  cerrado: { texto: 'Cerrado', clase: 'bg-secondary' },
+  cancelado: { texto: 'Cancelado', clase: 'bg-danger' }
 }
 
-// Lista por defecto: se usa solo si el administrador aún no ha creado puestos
-const PUESTOS = ['Portería principal', 'Portería secundaria', 'Recepción', 'Parqueadero', 'Torre residencial', 'Zona social', 'Piscina', 'Ronda perimetral']
+const TIPOS_NOVEDAD = ['Seguridad', 'Mantenimiento', 'Convivencia', 'Emergencia', 'Otra']
+const ESTADOS_NOVEDAD = ['Pendiente', 'En Gestión', 'Resuelto', 'Cancelado']
 
 const normalizar = (valor) => String(valor || '').trim().toLowerCase()
 
@@ -32,18 +42,24 @@ const obtenerHoraFormateada = (fechaStr) => {
   }
 }
 
-// Solo mensajes entre Supervisor y Administrador
+const horaCorta = (iso) => {
+  if (!iso) return '—'
+  try {
+    return new Date(iso).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', hour12: false })
+  } catch {
+    return String(iso).slice(0, 5)
+  }
+}
+
 const esChatSupAdmin = (m) => {
   const r = normalizar(m.remitente)
   const d = normalizar(m.destinatario)
   return (r === 'supervisor' && d === 'administrador') || (r === 'administrador' && d === 'supervisor')
 }
 
-// Columna clave de la novedad (por si en tu tabla se llama id, idnovedades o idnovedad)
-const pkDe = (n) => {
-  if (n.id !== undefined) return ['id', n.id]
-  if (n.idnovedades !== undefined) return ['idnovedades', n.idnovedades]
-  return ['idnovedad', n.idnovedad]
+const nombreEmpleado = (emp) => {
+  if (!emp || typeof emp !== 'object') return ''
+  return `${emp.nombre || ''} ${emp.apellido || ''}`.trim() || emp.correo || ''
 }
 
 const customTableStyles = {
@@ -73,17 +89,17 @@ const paginationOptions = {
 export default function SupervisorPanel({ seccionActiva, usuario }) {
   const [novedades, setNovedades] = useState([])
   const [rondas, setRondas] = useState([])
-  const [asistencias, setAsistencias] = useState([])
   const [mensajes, setMensajes] = useState([])
 
   const [filtroVigilante, setFiltroVigilante] = useState('Todos')
   const [filtroFecha, setFiltroFecha] = useState('')
   const [filtroEstado, setFiltroEstado] = useState('Todos')
 
-  const [tipoNovedad, setTipoNovedad] = useState('')
+  const [tituloNovedad, setTituloNovedad] = useState('')
+  const [tipoNovedad, setTipoNovedad] = useState('Seguridad')
   const [prioridad, setPrioridad] = useState('Baja')
   const [descripcionNovedad, setDescripcionNovedad] = useState('')
-  const [vigilanteAsignado, setVigilanteAsignado] = useState('Supervisor Directo')
+  const [turnoNovedad, setTurnoNovedad] = useState('')
   const [registrandoNovedad, setRegistrandoNovedad] = useState(false)
 
   const [nuevoMensaje, setNuevoMensaje] = useState('')
@@ -91,91 +107,108 @@ export default function SupervisorPanel({ seccionActiva, usuario }) {
   const [enviandoMensaje, setEnviandoMensaje] = useState(false)
 
   const [turnos, setTurnos] = useState([])
-  const [puestosDisponibles, setPuestosDisponibles] = useState(PUESTOS)
+  const [conjuntos, setConjuntos] = useState([])
+  const [puestosDisponibles, setPuestosDisponibles] = useState([])
   const [vigilantes, setVigilantes] = useState([])
   const [mostrarTurno, setMostrarTurno] = useState(false)
 
   const cargarNovedades = useCallback(async () => {
-    const { data } = await supabase.from('novedades').select('*')
-      .order('fecha', { ascending: false })
-      .order('hora', { ascending: false })
-    setNovedades(data || [])
+    try {
+      const data = await novedadesApi.listar()
+      setNovedades(Array.isArray(data) ? data : [])
+    } catch {
+      // silencioso
+    }
   }, [])
 
   const cargarMensajes = useCallback(async () => {
-    const { data } = await supabase.from('mensajes_internos').select('*').order('fecha', { ascending: true })
-    setMensajes((data || []).filter(esChatSupAdmin))
+    try {
+      const data = await mensajesApi.listar()
+      setMensajes((Array.isArray(data) ? data : []).filter(esChatSupAdmin))
+    } catch {
+      // silencioso
+    }
   }, [])
 
   const cargarTurnos = useCallback(async () => {
-    const { data } = await supabase.from('turnos').select('*').order('fecha', { ascending: false })
-    setTurnos(data || [])
+    try {
+      const data = await turnosApi.listar()
+      const lista = Array.isArray(data) ? data : []
+      setTurnos(lista)
+      setTurnoNovedad(prev => (prev && lista.some(t => t._id === prev)) ? prev : (lista[0]?._id || ''))
+    } catch {
+      // silencioso
+    }
   }, [])
 
-  // Solo vigilantes ya aceptados por el administrador
   const cargarVigilantes = useCallback(async () => {
-    const { data } = await supabase.from('usuarios')
-      .select('idusuario, idroles, usuario, nombre, apellido, estado_registro')
-      .not('idroles', 'in', '(1,2)')
-      .eq('estado_registro', 'aprobado')
-    setVigilantes(data || [])
+    try {
+      const data = await usersApi.listar({ rol: 'vigilante' })
+      const aprobados = (Array.isArray(data) ? data : []).filter(
+        u => u.activo !== false && u.estado_registro !== 'pendiente' && u.estado_registro !== 'rechazado'
+      )
+      setVigilantes(aprobados)
+    } catch {
+      // silencioso
+    }
   }, [])
 
-  // Puestos activos que creó el administrador (si la tabla no existe o está vacía, se usa la lista por defecto)
-  const cargarPuestos = useCallback(async () => {
-    const { data, error } = await supabase.from('puestos').select('nombre, estado').order('nombre', { ascending: true })
-    const lista = (data || []).filter(x => x.nombre && x.estado !== 'inactivo').map(x => x.nombre)
-    setPuestosDisponibles(!error && lista.length ? lista : PUESTOS)
+  const cargarPuestosYConjuntos = useCallback(async () => {
+    try {
+      const [pData, cData] = await Promise.all([
+        puestosApi.listar({ activo: 'true' }),
+        conjuntosApi.listar({ activo: 'true' })
+      ])
+      setPuestosDisponibles(Array.isArray(pData) ? pData : [])
+      setConjuntos(Array.isArray(cData) ? cData : [])
+    } catch {
+      // silencioso
+    }
   }, [])
 
   const cargar = useCallback(async () => {
     setCargando(true)
     try {
-      const [r, a] = await Promise.all([
-        supabase.from('ronda').select('*'),
-        supabase.from('asistencias').select('*'),
+      const [r] = await Promise.all([
+        rondasApi.listar(),
         cargarNovedades(),
         cargarMensajes(),
         cargarTurnos(),
         cargarVigilantes(),
-        cargarPuestos()
+        cargarPuestosYConjuntos()
       ])
-      setRondas(r.data || [])
-      setAsistencias(a.data || [])
+      setRondas(Array.isArray(r) ? r : [])
     } catch {
       Swal.fire('Error de conexión', 'No se pudieron obtener los datos.', 'error')
     } finally {
       setCargando(false)
     }
-  }, [cargarNovedades, cargarMensajes, cargarTurnos, cargarVigilantes, cargarPuestos])
+  }, [cargarNovedades, cargarMensajes, cargarTurnos, cargarVigilantes, cargarPuestosYConjuntos])
 
   useEffect(() => { cargar() }, [cargar])
 
-  // Tiempo real: novedades de vigilantes y mensajes del admin aparecen solos
   useEffect(() => {
-    const canal = supabase.channel('supervisor-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'novedades' }, () => cargarNovedades())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'mensajes_internos' }, () => cargarMensajes())
-      .subscribe()
-    return () => { supabase.removeChannel(canal) }
+    const tNov = setInterval(cargarNovedades, 15000)
+    const tMsg = setInterval(cargarMensajes, 5000)
+    return () => { clearInterval(tNov); clearInterval(tMsg) }
   }, [cargarNovedades, cargarMensajes])
 
-  const rondasRealizadas = useMemo(() => rondas.filter(r => ['completada', 'realizada'].includes(normalizar(r.estado))).length, [rondas])
-  const rondasPendientes = useMemo(() => rondas.filter(r => ['pendiente', 'asignada'].includes(normalizar(r.estado))).length, [rondas])
-  const llegadasTarde = useMemo(() => asistencias.filter(a => normalizar(a.estado) === 'tarde').length, [asistencias])
-  const ausencias = useMemo(() => asistencias.filter(a => normalizar(a.estado) === 'ausente').length, [asistencias])
+  const rondasRealizadas = useMemo(() => rondas.filter(r => Boolean(r.hora_marcacion_fin)).length, [rondas])
+  const rondasPendientes = useMemo(() => rondas.filter(r => !r.hora_marcacion_fin).length, [rondas])
+  const turnosEnCurso = useMemo(() => turnos.filter(t => ['aceptado', 'activo'].includes(normalizar(t.estado))).length, [turnos])
+  const turnosProgramados = useMemo(() => turnos.filter(t => normalizar(t.estado) === 'programado').length, [turnos])
   const totalNovedades = novedades.length
 
   const listaVigilantesNovedades = useMemo(() => {
-    const nombres = novedades.map(n => n.vigilante || n.nombre_vigilante).filter(Boolean)
+    const nombres = novedades.map(n => nombreEmpleado(n.turno?.empleado)).filter(Boolean)
     return Array.from(new Set(nombres))
   }, [novedades])
 
   const novedadesFiltradas = useMemo(() => {
     return novedades.filter(n => {
-      const vNombre = n.vigilante || n.nombre_vigilante || ''
+      const vNombre = nombreEmpleado(n.turno?.empleado)
       const vigilanteOk = filtroVigilante === 'Todos' || normalizar(vNombre) === normalizar(filtroVigilante)
-      const fechaOk = !filtroFecha || String(n.fecha || '').slice(0, 10) === filtroFecha
+      const fechaOk = !filtroFecha || String(n.hora_reporte || n.createdAt || '').slice(0, 10) === filtroFecha
       const estadoOk = filtroEstado === 'Todos' || normalizar(n.estado || 'Pendiente') === normalizar(filtroEstado)
       return vigilanteOk && fechaOk && estadoOk
     })
@@ -183,68 +216,75 @@ export default function SupervisorPanel({ seccionActiva, usuario }) {
 
   const agregarNovedadSupervisor = async (e) => {
     e.preventDefault()
-    if (!tipoNovedad.trim() || !descripcionNovedad.trim()) {
-      return Swal.fire('Campos incompletos', 'Por favor llena el tipo y la descripción.', 'warning')
+    if (!turnoNovedad) {
+      return Swal.fire('Falta el turno', 'Selecciona un turno para asociar la novedad.', 'warning')
+    }
+    if (!descripcionNovedad.trim()) {
+      return Swal.fire('Campos incompletos', 'Por favor llena la descripción.', 'warning')
     }
 
     setRegistrandoNovedad(true)
-    const ahora = new Date()
-    const { data, error } = await supabase.from('novedades').insert([{
-      titulo: tipoNovedad,
-      tipo_novedad: tipoNovedad,
-      prioridad,
-      descripcion: descripcionNovedad,
-      vigilante: vigilanteAsignado,
-      estado: 'Pendiente',
-      fecha: ahora.toLocaleDateString('en-CA'),
-      hora: ahora.toTimeString().slice(0, 8)
-    }]).select().single()
-    setRegistrandoNovedad(false)
-
-    if (error) return Swal.fire('Error', 'No se pudo registrar la novedad: ' + error.message, 'error')
-
-    setNovedades(prev => [data, ...prev.filter(n => pkDe(n)[1] !== pkDe(data)[1])])
-    setTipoNovedad(''); setPrioridad('Baja'); setDescripcionNovedad('')
-    Swal.fire('Registrada', 'Novedad agregada exitosamente.', 'success')
+    try {
+      const data = await novedadesApi.crear({
+        turno: turnoNovedad,
+        titulo: tituloNovedad.trim() || tipoNovedad,
+        tipo_novedad: tipoNovedad,
+        prioridad,
+        descripcion_hechos: descripcionNovedad.trim(),
+        estado: 'Pendiente',
+        hora_reporte: new Date().toISOString()
+      })
+      setNovedades(prev => [data, ...prev.filter(n => n._id !== data._id)])
+      setTituloNovedad(''); setTipoNovedad('Seguridad'); setPrioridad('Baja'); setDescripcionNovedad('')
+      Swal.fire('Registrada', 'Novedad agregada exitosamente.', 'success')
+    } catch (error) {
+      Swal.fire('Error', 'No se pudo registrar la novedad: ' + error.message, 'error')
+    } finally {
+      setRegistrandoNovedad(false)
+    }
   }
 
-  const cambiarEstadoNovedad = async (novedad, nuevoEstado) => {
-    const [col, val] = pkDe(novedad)
-    const { error } = await supabase.from('novedades').update({ estado: nuevoEstado }).eq(col, val)
-    if (error) return Swal.fire('Error', 'No se pudo actualizar el estado: ' + error.message, 'error')
-    setNovedades(prev => prev.map(n => pkDe(n)[1] === val ? { ...n, estado: nuevoEstado } : n))
-  }
+  const cambiarEstadoNovedad = useCallback(async (novedad, nuevoEstado) => {
+    try {
+      const actualizada = await novedadesApi.actualizar(novedad._id, { estado: nuevoEstado })
+      setNovedades(prev => prev.map(n => n._id === novedad._id ? actualizada : n))
+    } catch (error) {
+      Swal.fire('Error', 'No se pudo actualizar el estado: ' + error.message, 'error')
+    }
+  }, [])
 
-  const eliminarNovedad = async (novedad) => {
+  const eliminarNovedad = useCallback(async (novedad) => {
     const confirm = await Swal.fire({
       title: '¿Eliminar novedad?', text: 'Esta acción borrará la novedad permanentemente.', icon: 'warning',
       showCancelButton: true, confirmButtonText: 'Sí, eliminar', cancelButtonText: 'Cancelar'
     })
     if (!confirm.isConfirmed) return
 
-    const [col, val] = pkDe(novedad)
-    const { error } = await supabase.from('novedades').delete().eq(col, val)
-    if (error) return Swal.fire('Error', 'No se pudo eliminar la novedad: ' + error.message, 'error')
-    setNovedades(prev => prev.filter(n => pkDe(n)[1] !== val))
-  }
+    try {
+      await novedadesApi.eliminar(novedad._id)
+      setNovedades(prev => prev.filter(n => n._id !== novedad._id))
+    } catch (error) {
+      Swal.fire('Error', 'No se pudo eliminar la novedad: ' + error.message, 'error')
+    }
+  }, [])
 
   const columnasNovedades = useMemo(() => [
     {
       name: 'Fecha / Hora',
-      selector: row => `${row.fecha || ''} ${row.hora || ''}`,
+      selector: row => row.hora_reporte || row.createdAt || '',
       sortable: true,
       grow: 1,
       cell: row => (
         <div>
-          <div className="fw-semibold">{String(row.fecha || '—').slice(0, 10)}</div>
-          <small className="text-muted">{row.hora || ''}</small>
+          <div className="fw-semibold">{String(row.hora_reporte || row.createdAt || '—').slice(0, 10)}</div>
+          <small className="text-muted">{obtenerHoraFormateada(row.hora_reporte || row.createdAt)}</small>
         </div>
       )
     },
-    { name: 'Vigilante / Emisor', selector: row => row.vigilante || row.nombre_vigilante || 'Supervisor', sortable: true, grow: 1.2 },
-    { name: 'Tipo Novedad', selector: row => row.tipo_novedad || row.titulo || '—', sortable: true, grow: 1 },
-    { name: 'Prioridad', selector: row => row.prioridad || '—', sortable: true, grow: 0.7 },
-    { name: 'Descripción', selector: row => row.descripcion || '—', grow: 2, wrap: true },
+    { name: 'Vigilante / Turno', selector: row => nombreEmpleado(row.turno?.empleado) || 'Supervisor', sortable: true, grow: 1.2 },
+    { name: 'Categoría / Título', selector: row => row.titulo ? `${row.tipo_novedad} · ${row.titulo}` : (row.tipo_novedad || '—'), sortable: true, grow: 1.1 },
+    { name: 'Prioridad', selector: row => row.prioridad || 'Baja', sortable: true, grow: 0.7 },
+    { name: 'Descripción', selector: row => row.descripcion_hechos || '—', grow: 2, wrap: true },
     {
       name: 'Estado',
       selector: row => row.estado || 'Pendiente',
@@ -256,43 +296,44 @@ export default function SupervisorPanel({ seccionActiva, usuario }) {
           value={row.estado || 'Pendiente'}
           onChange={(e) => cambiarEstadoNovedad(row, e.target.value)}
         >
-          <option value="Pendiente">Pendiente</option>
-          <option value="En proceso">En proceso</option>
-          <option value="Resuelta">Resuelta</option>
+          {ESTADOS_NOVEDAD.map(es => <option key={es} value={es}>{es}</option>)}
         </select>
       )
     },
     {
       name: 'Acciones',
-      grow: 0.8,
+      grow: 0.7,
       cell: row => (
-        <button className="btn btn-outline-danger btn-sm" onClick={() => eliminarNovedad(row)} title="Eliminar novedad">🗑️</button>
+        <button className="btn btn-outline-danger btn-sm" onClick={() => eliminarNovedad(row)} title="Eliminar novedad (solo admin)">🗑️</button>
       )
     }
-  ], [])
+  ], [cambiarEstadoNovedad, eliminarNovedad])
 
-  const eliminarTurno = async (turno) => {
-    if (turno.estado && turno.estado !== 'programado') {
-      return Swal.fire('No se puede eliminar', 'Este turno ya fue aceptado por el vigilante o está cerrado; queda como registro. Solo se pueden eliminar turnos que siguen programados.', 'info')
+  const eliminarTurno = useCallback(async (turno) => {
+    if (turno.estado && !['programado', 'activo'].includes(turno.estado)) {
+      return Swal.fire('No se puede eliminar', 'Este turno ya fue aceptado/terminado por el vigilante o está cerrado; queda como registro.', 'info')
     }
+    const vigNom = nombreEmpleado(turno.empleado) || 'este vigilante'
     const r = await Swal.fire({
-      title: '¿Eliminar turno?', text: `Se quitará el turno de ${turno.vigilante}.`, icon: 'warning',
+      title: '¿Eliminar turno?', text: `Se quitará el turno de ${vigNom}.`, icon: 'warning',
       showCancelButton: true, confirmButtonText: 'Sí, eliminar', cancelButtonText: 'Cancelar'
     })
     if (!r.isConfirmed) return
-    const { data, error } = await supabase.from('turnos').delete().eq('id', turno.id).select()
-    if (error) return Swal.fire('Error', error.message, 'error')
-    if (!data || data.length === 0) return Swal.fire('No se pudo eliminar', 'La base de datos no permitió borrar el turno (revisa los permisos de la tabla turnos en Supabase).', 'error')
-    setTurnos(prev => prev.filter(t => t.id !== turno.id))
-  }
+    try {
+      await turnosApi.eliminar(turno._id)
+      setTurnos(prev => prev.filter(t => t._id !== turno._id))
+    } catch (error) {
+      Swal.fire('Error', error.message, 'error')
+    }
+  }, [])
 
   const columnasTurnos = useMemo(() => [
     { name: 'Fecha', selector: row => String(row.fecha || '').slice(0, 10), sortable: true, grow: 0.9 },
-    { name: 'Horario', selector: row => `${String(row.hora_inicio || '').slice(0, 5)} - ${String(row.hora_fin || '').slice(0, 5)}`, grow: 0.9 },
-    { name: 'Vigilante', selector: row => row.vigilante || '—', sortable: true, grow: 1.3 },
-    { name: 'Puesto', selector: row => row.puesto || '—', sortable: true, grow: 1.2 },
-    { name: 'Instrucciones', selector: row => row.observaciones || '—', grow: 1.5, wrap: true },
-    { name: 'Asignado por', selector: row => row.supervisor || '—', grow: 1 },
+    { name: 'Horario', selector: row => `${horaCorta(row.hora_inicio)} - ${horaCorta(row.hora_fin)}`, grow: 0.9 },
+    { name: 'Vigilante', selector: row => nombreEmpleado(row.empleado) || '—', sortable: true, grow: 1.2 },
+    { name: 'Puesto', selector: row => row.puesto_vigilancia?.nombre_identificador || '—', sortable: true, grow: 1.1 },
+    { name: 'Conjunto', selector: row => row.conjunto?.nombre_conjunto || '—', sortable: true, grow: 1.1 },
+    { name: 'Instrucciones', selector: row => row.observaciones || '—', grow: 1.3, wrap: true },
     {
       name: 'Estado', grow: 0.8,
       cell: row => { const e = ESTADO_TURNO[row.estado || 'programado'] || ESTADO_TURNO.programado; return <span className={`badge ${e.clase}`}>{e.texto}</span> }
@@ -301,21 +342,26 @@ export default function SupervisorPanel({ seccionActiva, usuario }) {
       name: 'Acciones', grow: 0.6,
       cell: row => <button className="btn btn-outline-danger btn-sm" onClick={() => eliminarTurno(row)} title="Eliminar turno">🗑️</button>
     }
-  ], [])
+  ], [eliminarTurno])
 
   const enviarMensaje = async () => {
     const contenido = nuevoMensaje.trim()
     if (!contenido) return
 
     setEnviandoMensaje(true)
-    const { data, error } = await supabase.from('mensajes_internos')
-      .insert([{ remitente: 'Supervisor', destinatario: 'Administrador', mensaje: contenido }])
-      .select().single()
-    setEnviandoMensaje(false)
-
-    if (error || !data) return Swal.fire('No se pudo enviar', error?.message || 'Error', 'error')
-    setMensajes(prev => [...prev, data])
-    setNuevoMensaje('')
+    try {
+      const data = await mensajesApi.crear({
+        remitente: 'Supervisor',
+        destinatario: 'Administrador',
+        mensaje: contenido
+      })
+      setMensajes(prev => [...prev, data])
+      setNuevoMensaje('')
+    } catch (error) {
+      Swal.fire('No se pudo enviar', error.message || 'Error', 'error')
+    } finally {
+      setEnviandoMensaje(false)
+    }
   }
 
   const editarMensaje = async (id, textoActual) => {
@@ -324,9 +370,12 @@ export default function SupervisorPanel({ seccionActiva, usuario }) {
       showCancelButton: true, confirmButtonText: 'Guardar', cancelButtonText: 'Cancelar'
     })
     if (nuevoTexto && nuevoTexto.trim() !== textoActual) {
-      const { error } = await supabase.from('mensajes_internos').update({ mensaje: nuevoTexto.trim() }).eq('id', id)
-      if (error) return Swal.fire('Error', 'No se pudo editar el mensaje.', 'error')
-      setMensajes(prev => prev.map(m => m.id === id ? { ...m, mensaje: nuevoTexto.trim() } : m))
+      try {
+        await mensajesApi.actualizar(id, { mensaje: nuevoTexto.trim() })
+        setMensajes(prev => prev.map(m => m._id === id ? { ...m, mensaje: nuevoTexto.trim() } : m))
+      } catch {
+        Swal.fire('Error', 'No se pudo editar el mensaje.', 'error')
+      }
     }
   }
 
@@ -336,9 +385,12 @@ export default function SupervisorPanel({ seccionActiva, usuario }) {
       showCancelButton: true, confirmButtonText: 'Sí, eliminar', cancelButtonText: 'Cancelar'
     })
     if (!result.isConfirmed) return
-    const { error } = await supabase.from('mensajes_internos').delete().eq('id', id)
-    if (error) return Swal.fire('Error', 'No se pudo eliminar el mensaje.', 'error')
-    setMensajes(prev => prev.filter(m => m.id !== id))
+    try {
+      await mensajesApi.eliminar(id)
+      setMensajes(prev => prev.filter(m => m._id !== id))
+    } catch {
+      Swal.fire('Error', 'No se pudo eliminar el mensaje.', 'error')
+    }
   }
 
   return (
@@ -365,18 +417,17 @@ export default function SupervisorPanel({ seccionActiva, usuario }) {
             {seccionActiva === 'objetos' && 'Objetos perdidos'}
             {seccionActiva === 'pedidos' && 'Pedidos y deliveries'}
             {seccionActiva === 'vehiculos' && 'Vehículos de visitantes'}
-
           </h1>
           <p className="text-muted mb-0">
             {seccionActiva === 'resumen' && 'Vista general del estado operativo.'}
-            {seccionActiva === 'novedades' && 'Novedades reportadas por los vigilantes, en tiempo real.'}
+            {seccionActiva === 'novedades' && 'Novedades reportadas por los vigilantes, actualizadas periódicamente.'}
             {seccionActiva === 'registro' && 'Registra directamente un nuevo evento operativo.'}
             {seccionActiva === 'turnos' && 'Asigna turnos a cada vigilante. Solo le llegan a la persona elegida.'}
             {seccionActiva === 'chat' && 'Comunicación directa entre Supervisor y Administrador.'}
             {seccionActiva === 'advertencias' && 'Registra llamados de atención y faltas de los vigilantes.'}
             {seccionActiva === 'activos' && 'Inventario de herramientas de trabajo y su asignación a cada vigilante.'}
             {seccionActiva === 'objetos' && 'Objetos que los vigilantes han registrado en custodia.'}
-            {seccionActiva === 'pedidos' && 'Pedidos y entregas recibidos en portería por cada vigilante.'}
+            {seccionActiva === 'pedidos' && 'Pedidos y entregas recibidos en portería.'}
             {seccionActiva === 'vehiculos' && 'Registra el ingreso y la salida de vehículos de visitantes y consulta los parqueaderos disponibles.'}
           </p>
         </div>
@@ -392,10 +443,10 @@ export default function SupervisorPanel({ seccionActiva, usuario }) {
             <span className="eyebrow">RESUMEN</span>
             <h3 className="h5 mb-3">Estado operativo actual</h3>
             <div className="stats-grid">
-              <StatCard color="success" icon="✓" title="Rondas Realizadas" value={rondasRealizadas} />
-              <StatCard color="warning" icon="◷" title="Rondas Pendientes" value={rondasPendientes} />
-              <StatCard color="danger" icon="⏱" title="Llegadas Tarde" value={llegadasTarde} />
-              <StatCard color="danger" icon="✖" title="Ausencias" value={ausencias} />
+              <StatCard color="success" icon="✓" title="Rondas Finalizadas" value={rondasRealizadas} />
+              <StatCard color="warning" icon="◷" title="Rondas En Curso" value={rondasPendientes} />
+              <StatCard color="primary" icon="🛡" title="Turnos En Curso" value={turnosEnCurso} />
+              <StatCard color="warning" icon="📅" title="Turnos Programados" value={turnosProgramados} />
               <StatCard color="primary" icon="🗒" title="Novedades Registradas" value={totalNovedades} />
             </div>
           </div>
@@ -410,11 +461,28 @@ export default function SupervisorPanel({ seccionActiva, usuario }) {
 
             <form onSubmit={agregarNovedadSupervisor}>
               <div className="row g-3">
-                <div className="col-md-4">
-                  <label className="form-label fw-semibold">Tipo de Novedad</label>
-                  <input type="text" className="form-control" placeholder="Ej: Falla de cámara, Portón averiado..." value={tipoNovedad} onChange={e => setTipoNovedad(e.target.value)} required />
+                <div className="col-md-3">
+                  <label className="form-label fw-semibold">Turno asociado</label>
+                  <select className="form-select" value={turnoNovedad} onChange={e => setTurnoNovedad(e.target.value)} required>
+                    <option value="">Selecciona un turno</option>
+                    {turnos.map(t => (
+                      <option key={t._id} value={t._id}>
+                        {String(t.fecha || '').slice(0, 10)} · {nombreEmpleado(t.empleado)} ({t.puesto_vigilancia?.nombre_identificador || 'Puesto'})
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <div className="col-md-4">
+                <div className="col-md-3">
+                  <label className="form-label fw-semibold">Categoría</label>
+                  <select className="form-select" value={tipoNovedad} onChange={e => setTipoNovedad(e.target.value)}>
+                    {TIPOS_NOVEDAD.map(t => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </div>
+                <div className="col-md-3">
+                  <label className="form-label fw-semibold">Título / Asunto</label>
+                  <input type="text" className="form-control" placeholder="Ej: Falla de cámara, Portón averiado..." value={tituloNovedad} onChange={e => setTituloNovedad(e.target.value)} />
+                </div>
+                <div className="col-md-3">
                   <label className="form-label fw-semibold">Prioridad</label>
                   <select className="form-select" value={prioridad} onChange={e => setPrioridad(e.target.value)}>
                     <option value="Baja">Baja</option>
@@ -422,12 +490,8 @@ export default function SupervisorPanel({ seccionActiva, usuario }) {
                     <option value="Alta">Alta</option>
                   </select>
                 </div>
-                <div className="col-md-4">
-                  <label className="form-label fw-semibold">Vigilante / Asignado</label>
-                  <input type="text" className="form-control" placeholder="Nombre del vigilante o 'Supervisor'" value={vigilanteAsignado} onChange={e => setVigilanteAsignado(e.target.value)} />
-                </div>
                 <div className="col-12">
-                  <label className="form-label fw-semibold">Descripción del Evento</label>
+                  <label className="form-label fw-semibold">Descripción de los Hechos</label>
                   <textarea className="form-control" rows="4" placeholder="Detalles sobre lo ocurrido..." value={descripcionNovedad} onChange={e => setDescripcionNovedad(e.target.value)} required></textarea>
                 </div>
                 <div className="col-12 text-end">
@@ -467,9 +531,7 @@ export default function SupervisorPanel({ seccionActiva, usuario }) {
                 <label>Filtrar por Estado</label>
                 <select className="form-select form-select-sm" value={filtroEstado} onChange={e => setFiltroEstado(e.target.value)}>
                   <option value="Todos">Todos</option>
-                  <option value="Pendiente">Pendiente</option>
-                  <option value="En proceso">En proceso</option>
-                  <option value="Resuelta">Resuelta</option>
+                  {ESTADOS_NOVEDAD.map(es => <option key={es} value={es}>{es}</option>)}
                 </select>
               </div>
               <button className="btn btn-outline-secondary btn-sm align-self-end" onClick={() => { setFiltroVigilante('Todos'); setFiltroFecha(''); setFiltroEstado('Todos') }}>
@@ -500,7 +562,7 @@ export default function SupervisorPanel({ seccionActiva, usuario }) {
                 <span className="eyebrow">PROGRAMACIÓN</span>
                 <h3 className="h5 mb-0">Turnos de los vigilantes</h3>
               </div>
-              <button className="btn btn-primary" onClick={async () => { await Promise.all([cargarVigilantes(), cargarPuestos()]); setMostrarTurno(true) }}>
+              <button className="btn btn-primary" onClick={async () => { await Promise.all([cargarVigilantes(), cargarPuestosYConjuntos()]); setMostrarTurno(true) }}>
                 + Programar turno
               </button>
             </div>
@@ -539,15 +601,15 @@ export default function SupervisorPanel({ seccionActiva, usuario }) {
                 const esPropio = normalizar(m.remitente) === 'supervisor'
                 const texto = m.mensaje || m.contenido
                 return (
-                  <div key={m.id} className={`message-row ${esPropio ? 'message-own' : 'message-other'}`}>
+                  <div key={m._id} className={`message-row ${esPropio ? 'message-own' : 'message-other'}`}>
                     <div className="message-bubble">
                       <p className="mb-1">{texto}</p>
                       <div className="message-footer">
-                        <span className="message-time">{obtenerHoraFormateada(m.fecha) || 'Reciente'}</span>
+                        <span className="message-time">{obtenerHoraFormateada(m.createdAt || m.fecha) || 'Reciente'}</span>
                         {esPropio && (
                           <div className="chat-actions">
-                            <button className="chat-btn-action" onClick={() => editarMensaje(m.id, texto)}>Editar</button>
-                            <button className="chat-btn-action" onClick={() => eliminarMensaje(m.id)}>Eliminar</button>
+                            <button className="chat-btn-action" onClick={() => editarMensaje(m._id, texto)}>Editar</button>
+                            <button className="chat-btn-action" onClick={() => eliminarMensaje(m._id)}>Eliminar</button>
                           </div>
                         )}
                       </div>
@@ -577,6 +639,7 @@ export default function SupervisorPanel({ seccionActiva, usuario }) {
       {mostrarTurno && (
         <ModalProgramarTurno
           vigilantes={vigilantes}
+          conjuntos={conjuntos}
           puestos={puestosDisponibles}
           asignadoPor={usuario?.nombre || 'Supervisor'}
           onCerrar={() => setMostrarTurno(false)}

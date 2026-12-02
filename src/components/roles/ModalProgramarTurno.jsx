@@ -1,25 +1,30 @@
 import { useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { supabase } from '../../supabase/client'
+import { turnosApi } from '../../services/centralguardApi'
 import Swal from 'sweetalert2'
 
 const limpiar = (s) =>
   String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
 
-const nombreCompleto = (v) => `${v.nombre || ''} ${v.apellido || ''}`.trim() || v.usuario || 'Sin nombre'
+const nombreCompleto = (v) => `${v.nombre || ''} ${v.apellido || ''}`.trim() || v.correo || 'Sin nombre'
 
-export default function ModalProgramarTurno({ vigilantes, puestos, asignadoPor = 'Supervisor', onCerrar, onGuardado }) {
+const construirFechaHora = (fechaStr, horaStr) => {
+  if (!fechaStr || !horaStr) return new Date().toISOString()
+  return new Date(`${fechaStr}T${horaStr}:00`).toISOString()
+}
+
+export default function ModalProgramarTurno({ vigilantes = [], conjuntos = [], puestos = [], asignadoPor = 'Supervisor', onCerrar, onGuardado }) {
   const [busqueda, setBusqueda] = useState('')
   const [abierto, setAbierto] = useState(false)
   const [seleccionado, setSeleccionado] = useState(null)
-  const [fecha, setFecha] = useState('')
-  const [horaInicio, setHoraInicio] = useState('')
-  const [horaFin, setHoraFin] = useState('')
-  const [puesto, setPuesto] = useState('')
+  const [conjuntoId, setConjuntoId] = useState(conjuntos[0]?._id || '')
+  const [puestoId, setPuestoId] = useState('')
+  const [fecha, setFecha] = useState(new Date().toLocaleDateString('en-CA'))
+  const [horaInicio, setHoraInicio] = useState('06:00')
+  const [horaFin, setHoraFin] = useState('18:00')
   const [observaciones, setObservaciones] = useState('')
   const [guardando, setGuardando] = useState(false)
 
-  // Coincide si lo escrito es el inicio del nombre o de cualquier palabra (nombre o apellido)
   const resultados = useMemo(() => {
     const q = limpiar(busqueda)
     const ordenados = [...vigilantes].sort((a, b) => nombreCompleto(a).localeCompare(nombreCompleto(b)))
@@ -27,34 +32,58 @@ export default function ModalProgramarTurno({ vigilantes, puestos, asignadoPor =
     return ordenados.filter(v => (' ' + limpiar(nombreCompleto(v))).includes(' ' + q))
   }, [busqueda, vigilantes])
 
+  const puestosFiltrados = useMemo(() => {
+    if (!conjuntoId) return puestos
+    return puestos.filter(p => String(p.conjunto?._id || p.conjunto) === String(conjuntoId))
+  }, [puestos, conjuntoId])
+
   const elegir = (v) => {
     setSeleccionado(v)
     setBusqueda('')
     setAbierto(false)
   }
 
+  const onCambiarPuesto = (id) => {
+    setPuestoId(id)
+    const p = puestos.find(x => x._id === id)
+    const cid = p?.conjunto?._id || p?.conjunto
+    if (cid && !conjuntoId) setConjuntoId(String(cid))
+  }
+
   const guardar = async (e) => {
     e.preventDefault()
     if (!seleccionado) return Swal.fire('Falta el vigilante', 'Busca y selecciona un vigilante.', 'warning')
+    if (!conjuntoId) return Swal.fire('Falta el conjunto', 'Selecciona un conjunto residencial o empresarial.', 'warning')
+    if (!puestoId) return Swal.fire('Falta el puesto', 'Selecciona un puesto de vigilancia.', 'warning')
+
+    const inicioIso = construirFechaHora(fecha, horaInicio)
+    let finDate = new Date(`${fecha}T${horaFin}:00`)
+    if (horaFin <= horaInicio) {
+      finDate.setDate(finDate.getDate() + 1)
+    }
 
     setGuardando(true)
-    const { error } = await supabase.from('turnos').insert([{
-      idusuario: seleccionado.idusuario,
-      vigilante: nombreCompleto(seleccionado),
-      supervisor: asignadoPor,
-      fecha,
-      hora_inicio: horaInicio,
-      hora_fin: horaFin,
-      puesto,
-      observaciones: observaciones.trim() || null
-    }])
-    setGuardando(false)
+    try {
+      await turnosApi.crear({
+        conjunto: conjuntoId,
+        empleado: seleccionado._id,
+        puesto_vigilancia: puestoId,
+        fecha: new Date(`${fecha}T00:00:00`).toISOString(),
+        hora_inicio: inicioIso,
+        hora_fin: finDate.toISOString(),
+        estado: 'programado',
+        observaciones: observaciones.trim(),
+        asignado_por: asignadoPor
+      })
 
-    if (error) return Swal.fire('Error', error.message, 'error')
-
-    await Swal.fire('Turno asignado', `El turno fue enviado a ${nombreCompleto(seleccionado)}.`, 'success')
-    onGuardado?.()
-    onCerrar()
+      await Swal.fire('Turno asignado', `El turno fue enviado a ${nombreCompleto(seleccionado)}.`, 'success')
+      onGuardado?.()
+      onCerrar()
+    } catch (error) {
+      Swal.fire('Error', error.message, 'error')
+    } finally {
+      setGuardando(false)
+    }
   }
 
   return createPortal(
@@ -90,7 +119,7 @@ export default function ModalProgramarTurno({ vigilantes, puestos, asignadoPor =
               <div className="turno-avatar">{nombreCompleto(seleccionado).charAt(0).toUpperCase()}</div>
               <div className="flex-grow-1">
                 <strong className="d-block">{nombreCompleto(seleccionado)}</strong>
-                <small className="text-secondary">{seleccionado.usuario}</small>
+                <small className="text-secondary">{seleccionado.correo}</small>
               </div>
               <button type="button" className="btn btn-sm btn-outline-light" onClick={() => setSeleccionado(null)}>Cambiar</button>
             </div>
@@ -113,17 +142,38 @@ export default function ModalProgramarTurno({ vigilantes, puestos, asignadoPor =
                       {vigilantes.length === 0 ? 'No hay vigilantes registrados.' : `Sin resultados para "${busqueda}".`}
                     </div>
                   ) : resultados.map(v => (
-                    <div key={v.idusuario} className="turno-item" onMouseDown={(e) => { e.preventDefault(); elegir(v) }}>
+                    <div key={v._id} className="turno-item" onMouseDown={(e) => { e.preventDefault(); elegir(v) }}>
                       <div className="turno-avatar">{nombreCompleto(v).charAt(0).toUpperCase()}</div>
                       <div>
                         <strong className="d-block">{nombreCompleto(v)}</strong>
-                        <small className="text-secondary">{v.usuario}</small>
+                        <small className="text-secondary">{v.correo}</small>
                       </div>
                     </div>
                   ))}
                 </div>
               )}
             </div>
+          )}
+        </div>
+
+        <div className="mb-3">
+          <label>Conjunto</label>
+          <select className="form-select" value={conjuntoId} onChange={e => { setConjuntoId(e.target.value); setPuestoId('') }} required>
+            <option value="">Selecciona un conjunto</option>
+            {conjuntos.map(c => <option key={c._id} value={c._id}>{c.nombre_conjunto}</option>)}
+          </select>
+        </div>
+
+        <div className="mb-3">
+          <label>Puesto de trabajo</label>
+          <select className="form-select" value={puestoId} onChange={e => onCambiarPuesto(e.target.value)} required>
+            <option value="">Selecciona un puesto</option>
+            {puestosFiltrados.map(p => (
+              <option key={p._id} value={p._id}>{p.nombre_identificador} ({p.tipo_puesto})</option>
+            ))}
+          </select>
+          {puestosFiltrados.length === 0 && (
+            <small className="text-warning d-block mt-1">No hay puestos activos en el conjunto seleccionado. Pide al administrador crear uno.</small>
           )}
         </div>
 
@@ -141,14 +191,6 @@ export default function ModalProgramarTurno({ vigilantes, puestos, asignadoPor =
             <label>Hora de fin</label>
             <input type="time" className="form-control" value={horaFin} onChange={e => setHoraFin(e.target.value)} required />
           </div>
-        </div>
-
-        <div className="mb-3">
-          <label>Puesto de trabajo</label>
-          <select className="form-select" value={puesto} onChange={e => setPuesto(e.target.value)} required>
-            <option value="">Selecciona un puesto</option>
-            {puestos.map(p => <option key={p} value={p}>{p}</option>)}
-          </select>
         </div>
 
         <div className="mb-4">

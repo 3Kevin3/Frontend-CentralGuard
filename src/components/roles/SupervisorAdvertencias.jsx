@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { supabase } from '../../supabase/client'
+import { advertenciasApi } from '../../services/centralguardApi'
 import Swal from 'sweetalert2'
 
 const NIVELES = ['Leve', 'Moderado', 'Grave']
 
-const nombreDe = (v) => `${v.nombre || ''} ${v.apellido || ''}`.trim() || v.usuario
+const nombreDe = (v) => `${v?.nombre || ''} ${v?.apellido || ''}`.trim() || v?.correo || '—'
 const claseNivel = (n) => n === 'Grave' ? 'bg-danger' : n === 'Moderado' ? 'bg-warning text-dark' : 'bg-info text-dark'
+const empIdDe = (a) => (a.empleado && typeof a.empleado === 'object' ? a.empleado._id : a.empleado) || ''
 
-export default function SupervisorAdvertencias({ vigilantes, usuario }) {
+export default function SupervisorAdvertencias({ vigilantes = [], usuario }) {
   const [lista, setLista] = useState([])
   const [cargando, setCargando] = useState(true)
   const [errorCarga, setErrorCarga] = useState('')
@@ -22,17 +23,22 @@ export default function SupervisorAdvertencias({ vigilantes, usuario }) {
   const [filtroNivel, setFiltroNivel] = useState('Todos')
 
   const cargar = useCallback(async () => {
-    const { data, error } = await supabase.from('advertencias').select('*').order('fecha', { ascending: false })
-    setErrorCarga(error ? error.message : '')
-    setLista(data || [])
-    setCargando(false)
+    try {
+      const data = await advertenciasApi.listar()
+      setErrorCarga('')
+      setLista(Array.isArray(data) ? data : [])
+    } catch (error) {
+      setErrorCarga(error.message)
+    } finally {
+      setCargando(false)
+    }
   }, [])
 
   useEffect(() => { cargar() }, [cargar])
 
   const registrar = async (e) => {
     e.preventDefault()
-    const vig = vigilantes.find(v => String(v.idusuario) === String(idVigilante))
+    const vig = vigilantes.find(v => String(v._id) === String(idVigilante))
     if (!vig) return Swal.fire('Falta el vigilante', 'Selecciona a quién va dirigida la advertencia.', 'warning')
 
     const confirmacion = await Swal.fire({
@@ -46,28 +52,30 @@ export default function SupervisorAdvertencias({ vigilantes, usuario }) {
     if (!confirmacion.isConfirmed) return
 
     setGuardando(true)
-    const { error } = await supabase.from('advertencias').insert([{
-      idusuario: vig.idusuario,
-      vigilante: nombreDe(vig),
-      supervisor: usuario?.nombre || 'Supervisor',
-      motivo: motivo.trim(),
-      descripcion: descripcion.trim(),
-      nivel,
-      fecha: new Date().toLocaleDateString('en-CA')
-    }])
-    setGuardando(false)
-
-    if (error) return Swal.fire('Error', error.message, 'error')
-
-    setMotivo(''); setDescripcion(''); setNivel('Leve'); setIdVigilante('')
-    Swal.fire('Registrada', 'La advertencia quedó en el historial del vigilante.', 'success')
-    cargar()
+    try {
+      await advertenciasApi.crear({
+        empleado: vig._id,
+        supervisor_nombre: usuario?.nombre || 'Supervisor',
+        motivo: motivo.trim(),
+        descripcion: descripcion.trim(),
+        nivel,
+        fecha: new Date().toISOString()
+      })
+      setMotivo(''); setDescripcion(''); setNivel('Leve'); setIdVigilante('')
+      Swal.fire('Registrada', 'La advertencia quedó en el historial del vigilante.', 'success')
+      cargar()
+    } catch (error) {
+      Swal.fire('Error', error.message, 'error')
+    } finally {
+      setGuardando(false)
+    }
   }
 
   const eliminar = async (a) => {
+    const vigNombre = a.empleado && typeof a.empleado === 'object' ? nombreDe(a.empleado) : 'este vigilante'
     const r = await Swal.fire({
       title: '¿Eliminar advertencia?',
-      text: `Se quitará "${a.motivo}" del historial de ${a.vigilante || 'este vigilante'}.`,
+      text: `Se quitará "${a.motivo}" del historial de ${vigNombre}.`,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonColor: '#d33',
@@ -75,14 +83,16 @@ export default function SupervisorAdvertencias({ vigilantes, usuario }) {
       cancelButtonText: 'Cancelar'
     })
     if (!r.isConfirmed) return
-    const { error } = await supabase.from('advertencias').delete().eq('id', a.id)
-    if (error) return Swal.fire('Error', error.message, 'error')
-    setLista(prev => prev.filter(x => x.id !== a.id))
+    try {
+      await advertenciasApi.eliminar(a._id)
+      setLista(prev => prev.filter(x => x._id !== a._id))
+    } catch (error) {
+      Swal.fire('Error', error.message, 'error')
+    }
   }
 
-  // Historial del vigilante elegido (o de todos)
   const delVigilante = useMemo(
-    () => lista.filter(a => filtroVig === 'Todos' || String(a.idusuario) === filtroVig),
+    () => lista.filter(a => filtroVig === 'Todos' || String(empIdDe(a)) === filtroVig),
     [lista, filtroVig]
   )
   const visibles = useMemo(
@@ -103,7 +113,7 @@ export default function SupervisorAdvertencias({ vigilantes, usuario }) {
               <label className="form-label fw-semibold">Vigilante</label>
               <select className="form-select" value={idVigilante} onChange={e => setIdVigilante(e.target.value)} required>
                 <option value="">Selecciona un vigilante</option>
-                {vigilantes.map(v => <option key={v.idusuario} value={v.idusuario}>{nombreDe(v)}</option>)}
+                {vigilantes.map(v => <option key={v._id} value={v._id}>{nombreDe(v)}</option>)}
               </select>
             </div>
             <div className="col-md-4">
@@ -140,7 +150,7 @@ export default function SupervisorAdvertencias({ vigilantes, usuario }) {
             <label>Vigilante</label>
             <select className="form-select form-select-sm" value={filtroVig} onChange={e => setFiltroVig(e.target.value)}>
               <option value="Todos">Todos</option>
-              {vigilantes.map(v => <option key={v.idusuario} value={String(v.idusuario)}>{nombreDe(v)}</option>)}
+              {vigilantes.map(v => <option key={v._id} value={String(v._id)}>{nombreDe(v)}</option>)}
             </select>
           </div>
           <div>
@@ -164,13 +174,13 @@ export default function SupervisorAdvertencias({ vigilantes, usuario }) {
             </thead>
             <tbody>
               {visibles.map(a => (
-                <tr key={a.id}>
-                  <td>{String(a.fecha || '').slice(0, 10)}</td>
-                  <td className="fw-semibold">{a.vigilante || '—'}</td>
+                <tr key={a._id}>
+                  <td>{String(a.fecha || a.createdAt || '').slice(0, 10)}</td>
+                  <td className="fw-semibold">{a.empleado && typeof a.empleado === 'object' ? nombreDe(a.empleado) : '—'}</td>
                   <td>{a.motivo}</td>
                   <td>{a.descripcion}</td>
                   <td><span className={`badge ${claseNivel(a.nivel)}`}>{a.nivel}</span></td>
-                  <td>{a.supervisor || '—'}</td>
+                  <td>{a.supervisor_nombre || '—'}</td>
                   <td className="text-end">
                     <button className="btn btn-sm btn-outline-danger" onClick={() => eliminar(a)} title="Eliminar advertencia">🗑️</button>
                   </td>
